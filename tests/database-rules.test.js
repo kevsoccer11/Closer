@@ -4,7 +4,7 @@ const {
     assertSucceeds,
     initializeTestEnvironment
 } = require('@firebase/rules-unit-testing');
-const { get, ref, remove, runTransaction, set, update } = require('firebase/database');
+const { get, ref, remove, runTransaction, serverTimestamp, set, update } = require('firebase/database');
 
 const roomCode = 'abcdefghijklmnopqrstuv';
 const joinRoomCode = 'bcdefghijklmnopqrstuvw';
@@ -36,6 +36,46 @@ async function main() {
         const outsider = environment.authenticatedContext('outsider-uid').database();
 
         const comparison = `rooms/${roomCode}/compareFirst`;
+        for (const [type, max, valid, invalid] of [
+            ['relationship-v2', 80, 'OMN', 'oMN'],
+            ['sexual-v4', 140, 'oMn', 'oMX'],
+            ['experience-v2', 100, 'HNP', 'HNO']
+        ]) {
+            const id = `custom-${type}`;
+            const session = `${comparison}/sessions/${id}`;
+            const history = `${comparison}/history/${id}`;
+            await assertSucceeds(set(ref(host, `${session}/type`), type));
+            await assertFails(set(ref(host, `${comparison}/current`), id));
+            const metadata = { type, length: 3, seed: 123, createdAt: serverTimestamp() };
+            await assertFails(set(ref(outsider, history), metadata));
+            await assertFails(set(ref(host, history), { ...metadata, length: max + 1 }));
+            await assertFails(set(ref(host, history), { ...metadata, length: 1.5 }));
+            await assertFails(set(ref(host, history), { ...metadata, seed: 0 }));
+            await assertSucceeds(set(ref(host, history), metadata));
+            await assertFails(set(ref(host, `${history}/length`), 2));
+            await assertFails(remove(ref(host, history)));
+            await assertFails(get(ref(outsider, `${comparison}/history`)));
+            await assertSucceeds(set(ref(host, `${comparison}/current`), id));
+            await assertSucceeds(set(ref(host, `rooms/${roomCode}/gameMode`), 'compare-first'));
+            await assertFails(set(ref(host, `${session}/answers/host-uid`), valid.slice(0, 2)));
+            await assertFails(set(ref(host, `${session}/answers/host-uid`), invalid));
+            await assertSucceeds(set(ref(host, `${session}/answers/host-uid`), valid));
+            await assertFails(get(ref(partner, `${session}/answers/host-uid`)));
+            await assertFails(set(ref(host, `${session}/deleteVotes/host-uid`), true));
+            await assertFails(remove(ref(host, session)));
+            await assertSucceeds(set(ref(partner, `${session}/answers/partner-uid`), valid));
+            await assertSucceeds(get(ref(host, `${session}/answers/partner-uid`)));
+            await assertFails(get(ref(outsider, `${session}/answers/partner-uid`)));
+            await assertFails(get(ref(host, `${comparison}/sessions`)));
+            await assertFails(set(ref(host, `${session}/deleteVotes/partner-uid`), true));
+            await assertFails(set(ref(outsider, `${session}/deleteVotes/outsider-uid`), true));
+            await assertSucceeds(set(ref(host, `${session}/deleteVotes/host-uid`), true));
+            await assertFails(remove(ref(host, session)));
+            await assertSucceeds(set(ref(partner, `${session}/deleteVotes/partner-uid`), true));
+            await assertFails(remove(ref(outsider, session)));
+            await assertSucceeds(remove(ref(host, session)));
+            await assertSucceeds(remove(ref(host, history)));
+        }
         const comparisonAnswers = `${comparison}/sessions/test-session/answers`;
         await assertSucceeds(set(ref(host, `${comparison}/sessions/test-session/type`), 'sexual'));
         await assertFails(set(ref(partner, `${comparison}/sessions/test-session/type`), 'relationship'));
@@ -86,6 +126,34 @@ async function main() {
         await assertSucceeds(get(ref(host, `${experienceAnswers}/partner-uid`)));
         await assertSucceeds(get(ref(partner, `${experienceAnswers}/host-uid`)));
         await assertFails(remove(ref(host, `${experienceAnswers}/host-uid`)));
+        const revisedAnswers = `${comparison}/sessions/revised-session/answers`;
+        await assertSucceeds(set(ref(host, `${comparison}/sessions/revised-session/type`), 'sexual-v2'));
+        await assertFails(set(ref(host, `${comparison}/sessions/revised-session/type`), 'sexual'));
+        await assertSucceeds(set(ref(host, `${comparison}/current`), 'revised-session'));
+        await assertFails(set(ref(host, `${revisedAnswers}/host-uid`), 'O'.repeat(139)));
+        await assertFails(set(ref(host, `${revisedAnswers}/host-uid`), 'O'.repeat(141)));
+        await assertFails(set(ref(host, `${revisedAnswers}/host-uid`), 'H'.repeat(140)));
+        await assertFails(set(ref(host, `${revisedAnswers}/host-uid`), 'o'.repeat(140)));
+        await assertSucceeds(set(ref(host, `${revisedAnswers}/host-uid`), 'O'.repeat(140)));
+        await assertFails(get(ref(partner, `${revisedAnswers}/host-uid`)));
+        await assertSucceeds(set(ref(partner, `${revisedAnswers}/partner-uid`), 'N'.repeat(140)));
+        await assertSucceeds(get(ref(host, `${revisedAnswers}/partner-uid`)));
+        await assertSucceeds(get(ref(partner, `${revisedAnswers}/host-uid`)));
+        const fantasyAnswers = `${comparison}/sessions/fantasy-session/answers`;
+        await assertSucceeds(set(ref(host, `${comparison}/sessions/fantasy-session/type`), 'sexual-v3'));
+        await assertSucceeds(set(ref(host, `${comparison}/current`), 'fantasy-session'));
+        await assertFails(set(ref(host, `${fantasyAnswers}/host-uid`), 'o'.repeat(139)));
+        await assertFails(set(ref(host, `${fantasyAnswers}/host-uid`), 'o'.repeat(141)));
+        await assertFails(set(ref(host, `${fantasyAnswers}/host-uid`), 'o'.repeat(139) + 'x'));
+        await assertFails(set(ref(partner, `${fantasyAnswers}/host-uid`), 'n'.repeat(140)));
+        await assertSucceeds(set(ref(host, `${fantasyAnswers}/host-uid`), 'oMn'.repeat(46) + 'ON'));
+        await assertFails(get(ref(partner, `${fantasyAnswers}/host-uid`)));
+        await assertFails(get(ref(outsider, `${fantasyAnswers}/host-uid`)));
+        await assertFails(set(ref(host, `${fantasyAnswers}/host-uid`), 'N'.repeat(140)));
+        await assertSucceeds(set(ref(partner, `${fantasyAnswers}/partner-uid`), 'm'.repeat(140)));
+        await assertSucceeds(get(ref(host, `${fantasyAnswers}/partner-uid`)));
+        await assertSucceeds(get(ref(partner, `${fantasyAnswers}/host-uid`)));
+        await assertFails(remove(ref(host, `${fantasyAnswers}/host-uid`)));
         await assertSucceeds(set(ref(host, `rooms/${roomCode}/gameMode`), 'conversation'));
 
         const activeCardPath = `rooms/${roomCode}/activeCard`;

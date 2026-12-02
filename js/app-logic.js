@@ -1365,7 +1365,23 @@ const SWITCH_REQUEST_TIMEOUT_MS = 60 * 1000;
 
 async function isRoomGameInProgress() {
     if (!window.roomRef) return false;
-    if (currentRoomGameMode === 'compare-first') return true;
+    if (currentRoomGameMode === 'compare-first') {
+        const sessionId = (await window.roomRef.child('compareFirst/current').once('value')).val();
+        const uid = window.firebase?.auth().currentUser?.uid;
+        if (!sessionId || !uid) return true;
+        if (!(await window.roomRef.child(`compareFirst/sessions/${sessionId}/type`).once('value')).exists()) return false;
+        const otherRole = window.currentRoomRole === 'host' ? 'partner' : 'host';
+        const partnerUid = (await window.roomRef.child(`members/${otherRole}`).once('value')).val();
+        if (!partnerUid) return true;
+        const answers = window.roomRef.child(`compareFirst/sessions/${sessionId}/answers`);
+        if (!(await answers.child(uid).once('value')).exists()) return true;
+        try {
+            return !(await answers.child(partnerUid).once('value')).exists();
+        } catch (error) {
+            if (error.code === 'PERMISSION_DENIED') return true;
+            throw error;
+        }
+    }
     if (currentRoomGameMode === 'guess-me') {
         const status = (await window.roomRef.child('guessMe/status').once('value')).val();
         return ['playing', 'revealing', 'paused'].includes(status);
@@ -4242,6 +4258,17 @@ function renderPairManagement() {
             startSection.appendChild(note);
         }
         pairManagementContainer.appendChild(startSection);
+    }
+    if (['host', 'partner'].includes(window.currentRoomRole)) {
+        const history = document.createElement('button');
+        history.type = 'button';
+        history.className = 'btn-secondary';
+        history.textContent = 'Comparison history';
+        history.onclick = () => {
+            closeDrawer();
+            window.openComparisonHistory();
+        };
+        pairManagementContainer.appendChild(history);
     }
 
     if (window.currentRoomRole !== 'host') return;

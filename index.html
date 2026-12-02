@@ -25,7 +25,7 @@
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 
     <!-- App Stylesheet -->
-    <link rel="stylesheet" href="css/styles.css?v=429">
+    <link rel="stylesheet" href="css/styles.css?v=498">
 
     <!-- Firebase Compat SDKs -->
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -99,6 +99,14 @@
                 <h2 class="continue-title" id="youGetMeTitle">See how well you know each other.</h2>
                 <p class="round-builder-intro" style="margin:6px 0 12px;">Predict your partner's answers to fun, romantic, and deep questions, then reveal them together to discover how in sync you really are.</p>
                 <button class="btn-primary" id="youGetMePlayBtn" type="button" onclick="try{window.openGuessMeSetup();}catch(e){alert('Could not open: '+e.message);}" style="margin:0;">Play You Get Me</button>
+            </div>
+        </section>
+        <section class="continue-card comparison-entry" aria-label="Comparison games">
+            <div class="continue-content">
+                <h2 class="continue-title">Explore together</h2>
+                <p class="round-builder-intro">Compare interests or past experiences privately, then review together.</p>
+                <button class="btn-primary" type="button" onclick="window.openCompareFirstSetup()">Curious Together</button>
+                <button class="btn-secondary" type="button" onclick="window.openCompareFirstSetup(true)">Never Have I Ever</button>
             </div>
         </section>
 
@@ -224,6 +232,14 @@
                     <p class="round-builder-intro">Predict your partner’s answers, then reveal your choices together.</p>
                 </div>
                 <button class="btn-primary" id="exploreYouGetMeBtn" type="button" onclick="window.openGuessMeSetup()">Play You Get Me</button>
+            </section>
+            <section class="continue-card comparison-entry" aria-label="Comparison games">
+                <div class="continue-content">
+                    <h2 class="continue-title">Explore together</h2>
+                    <p class="round-builder-intro">Compare interests or past experiences with your partner.</p>
+                    <button class="btn-primary" type="button" onclick="window.openCompareFirstSetup()">Curious Together</button>
+                    <button class="btn-secondary" type="button" onclick="window.openCompareFirstSetup(true)">Never Have I Ever</button>
+                </div>
             </section>
             <div id="exploreContent" class="explore-content"></div>
     </section>
@@ -783,8 +799,8 @@
     <!-- Project Scripts -->
     <script src="js/firebase-config.js?v=425"></script>
     <script src="js/app-state.js?v=425"></script>
-    <script src="js/app-logic.js?v=494"></script>
-    <script src="js/compare-first.js?v=494"></script>
+    <script src="js/app-logic.js?v=498"></script>
+    <script src="js/compare-first.js?v=498"></script>
     <script src="js/app.js?v=425"></script>
 
     <script>

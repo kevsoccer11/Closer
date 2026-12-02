@@ -23,8 +23,8 @@ const html = fs.readFileSync('index.html', 'utf8');
 check('Compare First question sets have unique openness prompts', () => {
     const sets = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
     const ids = new Set();
-    const prompts = new Set();
-    for (const [name, count] of [['relationship', 80], ['sexual', 140], ['experience', 100]]) {
+    for (const [name, count] of [['relationship', 80], ['sexual', 140], ['sexual-v2', 140], ['experience', 100]]) {
+        const prompts = new Set();
         if (!Array.isArray(sets[name]) || sets[name].length !== count) throw new Error(`${name} must have ${count} questions`);
         for (const question of sets[name]) {
             const prompt = question.prompt.trim().toLowerCase();
@@ -51,9 +51,10 @@ check('Compare First distinguishes shared boundaries from opportunities', () => 
     vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
     const classify = context.window.classifyOpennessAnswers;
     for (const [a, b, expected] of [
-        ['O', 'O', 'Both open'], ['N', 'N', 'Shared boundary'],
-        ['O', 'M', 'Possibility to discuss'], ['M', 'M', 'Possibility to discuss'],
-        ['O', 'N', 'Different boundaries'], ['M', 'N', 'Different boundaries']
+        ['O', 'O', 'Matching yes'], ['N', 'N', 'Not for me'],
+        ['O', 'M', 'Maybe'], ['M', 'M', 'Maybe'],
+        ['O', 'N', 'Not for me'], ['M', 'N', 'Not for me'],
+        ['o', 'O', 'Matching yes'], ['m', 'O', 'Maybe'], ['n', 'M', 'Not for me']
     ]) {
         if (classify(a, b) !== expected || classify(b, a) !== expected) {
             throw new Error(`Incorrect comparison for ${a}/${b}`);
@@ -71,9 +72,218 @@ check('Room offers Curious Together and Never Have I Ever separately', () => {
         throw new Error('comparison game names or setup are missing');
     }
 });
+check('Comparison stays in progress until both partners submit', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('async function isRoomGameInProgress()');
+    const end = source.indexOf('\n// Resolves true', start);
+    if (start < 0 || end < 0) throw new Error('room progress function not found');
+    const values = { 'compareFirst/current': 'session', 'compareFirst/sessions/session/type': 'experience', 'members/partner': 'partner' };
+    const room = {
+        child(path) {
+            return {
+                child: key => this.child(`${path}/${key}`),
+                once: async () => {
+                    if (path.endsWith('/partner') && path.includes('/answers/') && !values[path]) {
+                        const error = new Error('not revealed');
+                        error.code = 'PERMISSION_DENIED';
+                        throw error;
+                    }
+                    return { val: () => values[path] ?? null, exists: () => values[path] != null };
+                }
+            };
+        }
+    };
+    const context = vm.createContext({
+        window: { roomRef: room, currentRoomRole: 'host', firebase: { auth: () => ({ currentUser: { uid: 'host' } }) } },
+        currentRoomGameMode: 'compare-first'
+    });
+    vm.runInContext(source.slice(start, end), context);
+    if (!(await context.isRoomGameInProgress())) throw new Error('empty round was marked complete');
+    values['compareFirst/sessions/session/answers/host'] = 'H'.repeat(100);
+    if (!(await context.isRoomGameInProgress())) throw new Error('one submission was marked complete');
+    values['compareFirst/sessions/session/answers/partner'] = 'N'.repeat(100);
+    if (await context.isRoomGameInProgress()) throw new Error('two submissions were not marked complete');
+    delete values['compareFirst/sessions/session/type'];
+    if (await context.isRoomGameInProgress()) throw new Error('deleted result blocked starting a new game');
+});
+check('Shared comparison starts open on both devices over the room drawer', async () => {
+    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const values = { 'members/host': 'host', 'members/partner': 'partner', gameMode: 'conversation' };
+    const listeners = new Map();
+    const room = {
+        child(path) {
+            return {
+                once: async () => ({ val: () => values[path] ?? null }),
+                set: async value => {
+                    if (values[path] === value) return;
+                    values[path] = value;
+                    for (const listener of listeners.get(path) || []) listener({ val: () => value });
+                },
+                on: (event, listener) => {
+                    if (!listeners.has(path)) listeners.set(path, new Set());
+                    listeners.get(path).add(listener);
+                    listener({ val: () => values[path] ?? null });
+                },
+                off: (event, listener) => listeners.get(path)?.delete(listener)
+            };
+        }
+    };
+    class Node {
+        constructor(tag, hidden = false) {
+            this.tag = tag;
+            this.children = [];
+            const classes = new Set(hidden ? ['hidden'] : []);
+            this.classList = {
+                add: name => classes.add(name),
+                remove: name => classes.delete(name),
+                contains: name => classes.has(name)
+            };
+        }
+        append(...nodes) { this.children.push(...nodes); nodes.forEach(node => { node.parentNode = this; }); }
+        replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+        setAttribute(name, value) { this[name] = value; }
+        querySelector() { return null; }
+    }
+    let sessionNumber = 0;
+    const devices = ['host', 'partner'].map(role => {
+        const nodes = {
+            compareFirstView: new Node('section', true),
+            appDrawer: new Node('drawer'),
+            drawerOverlay: new Node('overlay'),
+            roundBuilderModal: new Node('modal', true),
+            guessMeSetupModal: new Node('modal', true)
+        };
+        const context = vm.createContext({
+            window: { roomRef: room, currentRoomRole: role, firebase: { auth: () => ({ currentUser: { uid: role } }) } },
+            firebase: { database: { ServerValue: { TIMESTAMP: Date.now() } } },
+            document: {
+                body: new Node('body'),
+                getElementById: id => nodes[id] || null,
+                querySelector: () => null,
+                createElement: tag => new Node(tag)
+            },
+            localStorage: { setItem() {}, removeItem() {} },
+            readStoredValue: (key, fallback) => fallback,
+            fetch: async () => ({ ok: true, json: async () => bank }),
+            closeDrawer: () => { nodes.appDrawer.classList.add('hidden'); nodes.drawerOverlay.classList.add('hidden'); },
+            closeRoundBuilder: () => nodes.roundBuilderModal.classList.add('hidden'),
+            closeGuessMeSetup: () => nodes.guessMeSetupModal.classList.add('hidden'),
+            isSeatedRoomMember: () => true,
+            partnerConnected: true,
+            confirmRoomSwitch: async () => true,
+            createCardRoundId: () => `session-${++sessionNumber}`,
+            setTimeout, clearTimeout, console, showHomeView() {}, showToast() {}
+        });
+        vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
+        room.child('gameMode').on('value', snapshot => {
+            if (snapshot.val() === 'compare-first') context.window.attachOpennessComparison();
+        });
+        return { context, nodes };
+    });
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+    for (let round = 0; round < 2; round++) {
+        for (const { nodes } of devices) {
+            nodes.appDrawer.classList.remove('hidden');
+            nodes.drawerOverlay.classList.remove('hidden');
+        }
+        devices[0].context.window.openCompareFirstSetup(true);
+        const length = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'label').children[0];
+        length.value = round === 0 ? '3' : '5';
+        const start = devices[0].nodes.compareFirstView.children.find(node => node.textContent === 'Start Never Have I Ever');
+        await start.onclick();
+        await flush();
+        const prompts = [];
+        for (const { nodes } of devices) {
+            if (!nodes.appDrawer.classList.contains('hidden') || !nodes.drawerOverlay.classList.contains('hidden')
+                || nodes.compareFirstView.classList.contains('hidden')
+                || !nodes.compareFirstView.children.some(node => node.textContent?.startsWith(`Question 1 of ${length.value}`))) {
+                throw new Error(`comparison round ${round + 1} did not open on both devices`);
+            }
+            prompts.push(nodes.compareFirstView.children.find(node => node.tag === 'h3')?.textContent);
+        }
+        if (!prompts[0] || prompts[0] !== prompts[1]) throw new Error('shared seeded selection differs between devices');
+    }
+    devices.forEach(({ context }) => context.window.detachOpennessComparison());
+});
+check('Saved comparison history reopens and requires both deletion approvals', async () => {
+    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const data = {
+        members: { host: 'host', partner: 'partner' },
+        compareFirst: {
+            current: 'saved',
+            history: { saved: { type: 'sexual-v4', length: 3, seed: 123, createdAt: 1700000000000 } },
+            sessions: { saved: { type: 'sexual-v4', answers: { host: 'oMN', partner: 'OMN' } } }
+        }
+    };
+    const ref = path => ({
+        child: suffix => ref(`${path}/${suffix}`),
+        once: async () => {
+            const value = path.split('/').filter(Boolean).reduce((obj, key) => obj?.[key], data) ?? null;
+            return { val: () => value, exists: () => value !== null };
+        },
+        set: async value => {
+            const keys = path.split('/').filter(Boolean);
+            let obj = data;
+            for (const key of keys.slice(0, -1)) obj = obj[key] ||= {};
+            obj[keys.at(-1)] = value;
+        },
+        remove: async () => {
+            const keys = path.split('/').filter(Boolean);
+            const obj = keys.slice(0, -1).reduce((value, key) => value?.[key], data);
+            if (obj) delete obj[keys.at(-1)];
+        },
+        on: (event, listener) => listener({ val: () => data.compareFirst.current }),
+        off() {}
+    });
+    class Node {
+        constructor(tag) {
+            this.tag = tag;
+            this.children = [];
+            this.classList = { add() {}, remove() {}, contains: () => true };
+        }
+        append(...nodes) { this.children.push(...nodes); nodes.forEach(node => { node.parentNode = this; }); }
+        replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+        setAttribute(name, value) { this[name] = value; }
+        querySelector() { return null; }
+    }
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+    const devices = ['host', 'partner'].map(role => {
+        const view = new Node('section');
+        const context = vm.createContext({
+            window: { roomRef: ref(''), currentRoomRole: role, firebase: { auth: () => ({ currentUser: { uid: role } }) } },
+            document: { body: new Node('body'), getElementById: id => id === 'compareFirstView' ? view : null,
+                querySelector: () => null, createElement: tag => new Node(tag) },
+            isSeatedRoomMember: () => true, fetch: async () => ({ ok: true, json: async () => bank }),
+            readStoredValue: (key, fallback) => fallback, localStorage: { setItem() {}, removeItem() {} },
+            confirm: () => true, setTimeout, clearTimeout, console, showToast() {}, showHomeView() {}
+        });
+        vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
+        return { context, view };
+    });
+    const card = device => device.view.children.find(node => node.tag === 'section');
+    const click = (node, label) => {
+        const target = node.children.find(child => child.tag === 'button' && child.textContent === label);
+        if (!target) throw new Error(`Missing ${label}`);
+        return target.onclick();
+    };
+    await devices[0].context.window.openComparisonHistory();
+    await click(card(devices[0]), 'Review answers');
+    await flush();
+    if (!devices[0].view.children.some(node => node.textContent === 'Curious Together results')
+        || !devices[0].view.children.some(node => node.tag === 'details' && node.children.some(child => child.textContent?.includes('You: Yes (Fantasy); partner: Yes')))) {
+        throw new Error('Saved answers were not restored with their fantasy marker');
+    }
+    await click(devices[0].view, 'Back to history');
+    await click(card(devices[0]), 'Request deletion');
+    if (!data.compareFirst.sessions.saved || !data.compareFirst.sessions.saved.deleteVotes.host) throw new Error('First vote deleted the result');
+    await devices[1].context.window.openComparisonHistory();
+    await click(card(devices[1]), 'Approve deletion');
+    if (data.compareFirst.sessions.saved || data.compareFirst.history.saved) throw new Error('Mutual deletion did not remove the result and index');
+    devices.forEach(({ context }) => context.window.detachOpennessComparison());
+});
 check('Compare First completes each set and compares the final answer', async () => {
     const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
-    for (const [type, count] of [['relationship', 80], ['sexual', 140], ['experience', 100]]) {
+    for (const [type, count] of [['relationship', 80], ['sexual', 140], ['sexual-v2', 140], ['sexual-v3', 140], ['experience', 100]]) {
         class Node {
             constructor(tag) {
                 this.tag = tag;
@@ -111,7 +321,8 @@ check('Compare First completes each set and compares the final answer', async ()
                 body: new Node('body'),
                 getElementById: id => nodes[id] || null,
                 querySelector: () => null,
-                createElement: tag => new Node(tag)
+                createElement: tag => new Node(tag),
+                createTextNode: text => ({ textContent: text })
             },
             localStorage: { setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) },
             readStoredValue: (key, fallback) => saved.has(key) ? saved.get(key) : fallback,
@@ -127,14 +338,29 @@ check('Compare First completes each set and compares the final answer', async ()
             if (!node) throw new Error(`${type}: missing button ${label}`);
             return node.onclick();
         };
+        const fantasyCheckbox = () => {
+            const label = view.children.find(node => node.className === 'comparison-fantasy');
+            return label?.children.find(node => node.tag === 'input');
+        };
         vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
         context.window.attachOpennessComparison();
         await flush();
-        const heading = type === 'experience' ? 'Never Have I Ever' : `Curious Together · ${type === 'sexual' ? 'Sexual' : 'Non-sexual'}`;
+        const heading = type === 'experience' ? 'Never Have I Ever' : `Curious Together · ${type === 'relationship' ? 'Non-sexual' : 'Sexual'}`;
         if (!view.children.some(node => node.tag === 'h2' && node.textContent === heading)) throw new Error(`${type}: incorrect game title`);
         for (let i = 0; i < count; i++) {
             if (!view.children.some(node => node.textContent && node.textContent.startsWith(`Question ${i + 1} of ${count}`))) {
                 throw new Error(`${type}: incorrect progress at question ${i + 1}`);
+            }
+            if (type === 'sexual-v3' && (i === 0 || i === count - 1)) {
+                const checkbox = fantasyCheckbox();
+                if (!checkbox || checkbox.checked) throw new Error('fantasy control did not start unchecked');
+                checkbox.checked = true;
+                checkbox.onchange();
+                if (i === 0) {
+                    context.window.attachOpennessComparison();
+                    await flush();
+                    if (!fantasyCheckbox().checked) throw new Error('fantasy choice did not survive reload');
+                }
             }
             click(type === 'experience'
                 ? (i === 0 ? 'I haven’t' : (i === 2 || i === count - 1 ? 'Prefer not to say' : 'I have'))
@@ -142,25 +368,45 @@ check('Compare First completes each set and compares the final answer', async ()
         }
         click('Back');
         if (saved.get('closer_compare_first_session_host').length !== count - 1) throw new Error(`${type}: back did not save draft`);
+        if (type === 'sexual-v3' && !fantasyCheckbox().checked) throw new Error('fantasy choice not restored by Back');
         click(type === 'experience' ? 'Prefer not to say' : 'Not for me');
         await click('Submit answers');
         await flush();
-        const expected = type === 'experience' ? 'NHP' + 'H'.repeat(count - 4) + 'P' : 'O'.repeat(count - 1) + 'N';
+        const expected = type === 'experience' ? 'NHP' + 'H'.repeat(count - 4) + 'P'
+            : type === 'sexual-v3' ? 'o' + 'O'.repeat(count - 2) + 'n' : 'O'.repeat(count - 1) + 'N';
         if (values['compareFirst/sessions/session/answers/host'] !== expected) {
             throw new Error(`${type}: incorrect submitted answer string`);
         }
         if (!retry || view.children.some(node => ['Curious Together results', 'Never Have I Ever results'].includes(node.textContent))) throw new Error(`${type}: results revealed before partner submitted`);
-        values['compareFirst/sessions/session/answers/partner'] = type === 'experience' ? 'NNH' + 'H'.repeat(count - 4) + 'N' : 'O'.repeat(count - 1) + 'M';
+        values['compareFirst/sessions/session/answers/partner'] = type === 'experience' ? 'NNH' + 'H'.repeat(count - 4) + 'N'
+            : type === 'sexual-v3' ? 'O'.repeat(count - 2) + 'mM' : 'O'.repeat(count - 1) + 'M';
         await retry();
-        const sections = view.children.filter(node => node.tag === 'section');
+        const sections = view.children.filter(node => node.tag === 'details');
         const title = type === 'experience' ? 'Never Have I Ever results' : 'Curious Together results';
         if (!view.children.some(node => node.tag === 'h2' && node.textContent === title)) throw new Error(`${type}: incorrect results title`);
-        const firstGroup = type === 'experience' ? 'Both have' : 'Both open';
-        const finalGroup = type === 'experience' ? 'Not shared (2)' : 'Different boundaries (1)';
-        const firstCount = type === 'experience' ? count - 4 : count - 1;
+        const firstGroup = type === 'experience' ? 'Both have' : 'Matching yes';
+        const finalGroup = type === 'experience' ? 'Not shared (2)' : 'Not for me (1)';
+        const sameRoleCount = type === 'sexual-v3'
+            ? Number(sections.find(section => section.children[0].textContent.startsWith('Same role yes ('))?.children[0].textContent.match(/\d+/)[0])
+            : 0;
+        const firstCount = type === 'experience' ? count - 4 : type === 'sexual-v3' ? count - 2 - sameRoleCount : count - 1;
+        const questionBank = bank[type === 'sexual-v3' ? 'sexual-v2' : type];
+        if (type === 'sexual-v3') {
+            const sameRole = sections.find(section => section.children[0].textContent.startsWith('Same role yes ('));
+            const roles = sections.find(section => section.children[0].textContent.startsWith('Complementary roles ('));
+            if (!sameRole?.children.some(node => node.textContent.includes('Giving your partner oral sex'))
+                || !roles?.children.some(node => node.textContent.includes('You: Giving your partner oral sex; partner: Receiving oral sex'))) {
+                throw new Error('directional answers were not compared with the opposite role');
+            }
+        }
         if (!sections.some(section => section.children[0].textContent === `${firstGroup} (${firstCount})`)
             || !sections.some(section => section.children[0].textContent === finalGroup
-                && section.children.some(node => node.textContent.includes(bank[type][count - 1].prompt)))
+                && section.children.some(node => node.textContent.includes(questionBank[count - 1].prompt)
+                    && node.textContent.includes(type === 'experience' ? 'You: Prefer not to say; partner: I haven’t'
+                        : type === 'sexual-v3' ? 'You: Not for me (Fantasy); partner: Maybe' : 'You: Not for me; partner: Maybe')))
+            || (type === 'sexual-v3' && !sections.some(section => section.children[0].textContent === 'Fantasies (3)'
+                && section.children.some(node => node.textContent.includes('partner: Maybe (Fantasy)'))
+                && section.children.some(node => node.textContent.includes('You: Not for me (Fantasy)'))))
             || (type === 'experience' && !['Neither has (1)', 'Different experiences (1)'].every(group =>
                 sections.some(section => section.children[0].textContent === group)))) {
             throw new Error(`${type}: final answer was not correctly classified`);
