@@ -176,7 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
             packCard.setAttribute('aria-pressed', 'false');
         });
     });
-    document.getElementById('warmUpNextBtn')?.addEventListener('click', () => {
+    document.getElementById('warmUpNextBtn')?.addEventListener('click', async () => {
         if (!warmUpEnabled || Number(activeIntensity) >= 4) return;
         if (!canCurrentUserAdvanceCard()) {
             setCardActionStatus(`It is ${getPlayerIdentifier(activeTurn)}'s turn to advance.`);
@@ -190,6 +190,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         updateRoundSummary();
         rebuildUnspentDeck();
+        if (window.roomRef && isSeatedRoomMember()) await publishRoundDeck(); else sharedDeckRound = null;
         drawNextCard();
     });
 

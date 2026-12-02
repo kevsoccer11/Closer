@@ -208,7 +208,30 @@
         "gameMode": {
           ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val())",
           ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val())",
-          ".validate": "newData.isString() && (newData.val() === 'conversation' || newData.val() === 'guess-me')"
+          ".validate": "newData.isString() && (newData.val() === 'conversation' || newData.val() === 'guess-me' || newData.val() === 'compare-first')"
+        },
+        "compareFirst": {
+          "current": {
+            ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val())",
+            ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val()) && newData.isString() && root.child('rooms').child($roomCode).child('compareFirst/sessions').child(newData.val()).child('type').exists()",
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,60}$/)"
+          },
+          "sessions": {
+            "$sessionId": {
+              "type": {
+                ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val())",
+                ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val()) && !data.exists() && $sessionId.matches(/^[A-Za-z0-9_-]{1,60}$/)",
+                ".validate": "newData.val() === 'sexual' || newData.val() === 'relationship' || newData.val() === 'experience'"
+              },
+              "answers": {
+                "$uid": {
+                  ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val()) && (auth.uid === $uid || (root.child('rooms').child($roomCode).child('compareFirst/sessions').child($sessionId).child('answers').child(auth.uid).exists() && data.exists()))",
+                  ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && auth.uid === $uid && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val()) && root.child('rooms').child($roomCode).child('compareFirst/current').val() === $sessionId && root.child('rooms').child($roomCode).child('gameMode').val() === 'compare-first' && !data.exists()",
+                  ".validate": "newData.isString() && ((root.child('rooms').child($roomCode).child('compareFirst/sessions').child($sessionId).child('type').val() === 'relationship' && newData.val().matches(/^[OMN]{80}$/)) || (root.child('rooms').child($roomCode).child('compareFirst/sessions').child($sessionId).child('type').val() === 'sexual' && newData.val().matches(/^[OMN]{140}$/)) || (root.child('rooms').child($roomCode).child('compareFirst/sessions').child($sessionId).child('type').val() === 'experience' && newData.val().matches(/^[HNP]{100}$/)))"
+                }
+              }
+            }
+          }
         },
         "guessMe": {
           "status": {

@@ -20,6 +20,153 @@ function check(label, fn) {
 }
 
 const html = fs.readFileSync('index.html', 'utf8');
+check('Compare First question sets have unique openness prompts', () => {
+    const sets = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const ids = new Set();
+    const prompts = new Set();
+    for (const [name, count] of [['relationship', 80], ['sexual', 140], ['experience', 100]]) {
+        if (!Array.isArray(sets[name]) || sets[name].length !== count) throw new Error(`${name} must have ${count} questions`);
+        for (const question of sets[name]) {
+            const prompt = question.prompt.trim().toLowerCase();
+            if (!question.id.startsWith(`${name}-`) || ids.has(question.id) || prompts.has(prompt)
+                || !prompt || /[?:]/.test(prompt)) {
+                throw new Error(`Invalid or duplicate question in ${name}`);
+            }
+            if (/\b(talking about|discussing|sharing (a story|a memory|what|how))\b/i.test(prompt)) {
+                throw new Error(`Conversation-only prompt in ${question.id}`);
+            }
+            if (prompt.startsWith('would you be open to ')) {
+                throw new Error(`Repetitive question opener in ${question.id}`);
+            }
+            if (/\b(act(?:ing)? out a fantasy|trying a new position|trying something new|playing out a fantasy)\b/.test(prompt)) {
+                throw new Error(`Unspecific activity in ${question.id}`);
+            }
+            ids.add(question.id);
+            prompts.add(prompt);
+        }
+    }
+});
+check('Compare First distinguishes shared boundaries from opportunities', () => {
+    const context = vm.createContext({ window: {} });
+    vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
+    const classify = context.window.classifyOpennessAnswers;
+    for (const [a, b, expected] of [
+        ['O', 'O', 'Both open'], ['N', 'N', 'Shared boundary'],
+        ['O', 'M', 'Possibility to discuss'], ['M', 'M', 'Possibility to discuss'],
+        ['O', 'N', 'Different boundaries'], ['M', 'N', 'Different boundaries']
+    ]) {
+        if (classify(a, b) !== expected || classify(b, a) !== expected) {
+            throw new Error(`Incorrect comparison for ${a}/${b}`);
+        }
+    }
+});
+check('Room offers Curious Together and Never Have I Ever separately', () => {
+    const logic = fs.readFileSync('js/app-logic.js', 'utf8');
+    const comparison = fs.readFileSync('js/compare-first.js', 'utf8');
+    if (!logic.includes("'Curious Together', 'Explore what you are each open to'")
+        || !logic.includes("addChoice('Never Have I Ever'")
+        || !comparison.includes("element('h2', 'Curious Together')")
+        || !comparison.includes('`Curious Together: ${name}`')
+        || !comparison.includes("'Never Have I Ever results'")) {
+        throw new Error('comparison game names or setup are missing');
+    }
+});
+check('Compare First completes each set and compares the final answer', async () => {
+    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    for (const [type, count] of [['relationship', 80], ['sexual', 140], ['experience', 100]]) {
+        class Node {
+            constructor(tag) {
+                this.tag = tag;
+                this.children = [];
+                this.classList = { add() {}, remove() {} };
+            }
+            append(...nodes) { this.children.push(...nodes); nodes.forEach(node => { node.parentNode = this; }); }
+            replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+            setAttribute(name, value) { this[name] = value; }
+            querySelector(selector) { return selector === '[role="alert"]' ? this.children.find(node => node.role === 'alert') : null; }
+        }
+        const view = new Node('section');
+        const nodes = { compareFirstView: view };
+        const values = {
+            'compareFirst/sessions/session/type': type,
+            'members/partner': 'partner',
+            'compareFirst/sessions/session/answers/host': null,
+            'compareFirst/sessions/session/answers/partner': null
+        };
+        const saved = new Map();
+        let retry;
+        const room = {
+            child(path) {
+                return {
+                    once: async () => ({ val: () => values[path] }),
+                    set: async value => { values[path] = value; },
+                    on: (event, listener) => listener({ val: () => 'session' }),
+                    off() {}
+                };
+            }
+        };
+        const context = vm.createContext({
+            window: { roomRef: room, currentRoomRole: 'host', firebase: { auth: () => ({ currentUser: { uid: 'host' } }) } },
+            document: {
+                body: new Node('body'),
+                getElementById: id => nodes[id] || null,
+                querySelector: () => null,
+                createElement: tag => new Node(tag)
+            },
+            localStorage: { setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) },
+            readStoredValue: (key, fallback) => saved.has(key) ? saved.get(key) : fallback,
+            fetch: async () => ({ ok: true, json: async () => bank }),
+            setTimeout: fn => { retry = fn; return 1; },
+            clearTimeout() {},
+            console,
+            showHomeView() {}
+        });
+        const flush = () => new Promise(resolve => setImmediate(resolve));
+        const click = label => {
+            const node = view.children.find(child => child.tag === 'button' && child.textContent === label);
+            if (!node) throw new Error(`${type}: missing button ${label}`);
+            return node.onclick();
+        };
+        vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
+        context.window.attachOpennessComparison();
+        await flush();
+        const heading = type === 'experience' ? 'Never Have I Ever' : `Curious Together · ${type === 'sexual' ? 'Sexual' : 'Non-sexual'}`;
+        if (!view.children.some(node => node.tag === 'h2' && node.textContent === heading)) throw new Error(`${type}: incorrect game title`);
+        for (let i = 0; i < count; i++) {
+            if (!view.children.some(node => node.textContent && node.textContent.startsWith(`Question ${i + 1} of ${count}`))) {
+                throw new Error(`${type}: incorrect progress at question ${i + 1}`);
+            }
+            click(type === 'experience'
+                ? (i === 0 ? 'I haven’t' : (i === 2 || i === count - 1 ? 'Prefer not to say' : 'I have'))
+                : (i === count - 1 ? 'Not for me' : 'Yes'));
+        }
+        click('Back');
+        if (saved.get('closer_compare_first_session_host').length !== count - 1) throw new Error(`${type}: back did not save draft`);
+        click(type === 'experience' ? 'Prefer not to say' : 'Not for me');
+        await click('Submit answers');
+        await flush();
+        const expected = type === 'experience' ? 'NHP' + 'H'.repeat(count - 4) + 'P' : 'O'.repeat(count - 1) + 'N';
+        if (values['compareFirst/sessions/session/answers/host'] !== expected) {
+            throw new Error(`${type}: incorrect submitted answer string`);
+        }
+        if (!retry || view.children.some(node => ['Curious Together results', 'Never Have I Ever results'].includes(node.textContent))) throw new Error(`${type}: results revealed before partner submitted`);
+        values['compareFirst/sessions/session/answers/partner'] = type === 'experience' ? 'NNH' + 'H'.repeat(count - 4) + 'N' : 'O'.repeat(count - 1) + 'M';
+        await retry();
+        const sections = view.children.filter(node => node.tag === 'section');
+        const title = type === 'experience' ? 'Never Have I Ever results' : 'Curious Together results';
+        if (!view.children.some(node => node.tag === 'h2' && node.textContent === title)) throw new Error(`${type}: incorrect results title`);
+        const firstGroup = type === 'experience' ? 'Both have' : 'Both open';
+        const finalGroup = type === 'experience' ? 'Not shared (2)' : 'Different boundaries (1)';
+        const firstCount = type === 'experience' ? count - 4 : count - 1;
+        if (!sections.some(section => section.children[0].textContent === `${firstGroup} (${firstCount})`)
+            || !sections.some(section => section.children[0].textContent === finalGroup
+                && section.children.some(node => node.textContent.includes(bank[type][count - 1].prompt)))
+            || (type === 'experience' && !['Neither has (1)', 'Different experiences (1)'].every(group =>
+                sections.some(section => section.children[0].textContent === group)))) {
+            throw new Error(`${type}: final answer was not correctly classified`);
+        }
+    }
+});
 const requiredTokens = [
     'id="cardPrompt"',
     'id="progressIndicator"',
@@ -481,6 +628,110 @@ check('starting a round resets the game view scroll position', () => {
     }
     if (!roundSelection || roundSelection[1].indexOf('closeRoundBuilder();') > roundSelection[1].indexOf('showGameView();')) {
         throw new Error('round builder restores the previous page scroll after starting the game');
+    }
+});
+
+check('exhausted decks do not silently replay previously played cards', () => {
+    const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+    const context = vm.createContext({
+        window: { localStorage: storage, sessionStorage: storage },
+        localStorage: storage, sessionStorage: storage,
+        document: { body: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] },
+        console
+    });
+    vm.runInContext(fs.readFileSync('js/app-state.js', 'utf8'), context);
+    vm.runInContext(fs.readFileSync('js/app-logic.js', 'utf8'), context);
+    vm.runInContext(`
+        getFilteredCards = () => [{ id: 'one', category: 'Test', intensity: 1 }];
+        playedCardIds.add('one');
+        rebuildUnspentDeck();
+    `, context);
+    if (vm.runInContext('unspentDeck.length', context) !== 0) throw new Error('played card was replayed without permission');
+    vm.runInContext('rebuildUnspentDeck(true)', context);
+    if (vm.runInContext('unspentDeck[0]?.id', context) !== 'one') throw new Error('explicit replay did not include played cards');
+});
+
+check('shared round skips do not repeat and alternating players finish the same deck', async () => {
+    const cards = ['a', 'b', 'c'].map(id => ({
+        id, prompt: `Question ${id}`, module: 'life', category: 'Test', intensity: 1
+    }));
+    const deck = { id: 'round-1', ids: ['a', 'b', 'c'] };
+    const payloads = [];
+    const publishedDecks = [];
+    function player() {
+        const values = new Map();
+        const storage = {
+            getItem: key => values.get(key) ?? null,
+            setItem: (key, value) => values.set(key, value),
+            removeItem: key => values.delete(key)
+        };
+        const roomRef = {
+            child(path) {
+                if (path === 'roundDeck') return {
+                    once: async () => ({ val: () => deck }),
+                    set: async value => { publishedDecks.push(value); }
+                };
+                return { set: async value => { if (path === 'activeCard') payloads.push(value); } };
+            }
+        };
+        const prompt = { style: {}, children: [], append(...items) { this.children.push(...items); }, set innerHTML(value) { this.children = []; } };
+        const context = vm.createContext({
+            window: { localStorage: storage, sessionStorage: storage, roomRef },
+            localStorage: storage, sessionStorage: storage,
+            document: {
+                body: { dataset: {} },
+                getElementById: id => id === 'cardPrompt' ? prompt : null,
+                querySelectorAll: () => [],
+                createElement: () => ({ style: {}, classList: { add() {}, remove() {} } })
+            },
+            console,
+            testCards: cards,
+            testPrompt: prompt
+        });
+        vm.runInContext(fs.readFileSync('js/app-state.js', 'utf8'), context);
+        vm.runInContext(fs.readFileSync('js/app-logic.js', 'utf8'), context);
+        vm.runInContext(`
+            masterDatabase = testCards;
+            isSeatedRoomMember = () => true;
+            canCurrentUserAdvanceCard = () => true;
+            renderCard = () => {};
+            markCardPlayed = () => {};
+            updateCompareFirstControls = () => {};
+            updateCardProgressSlider = () => {};
+            stopModeTimer = () => {};
+            showGameView = () => {};
+            createCardRoundId = () => 'card-round';
+        `, context);
+        return context;
+    }
+
+    const host = player();
+    const guest = player();
+    vm.runInContext("unspentDeck = [...testCards]; sharedDeckRound = { id: 'round-1', total: 3 };", host);
+    host.drawNextCard();
+    if (payloads.at(-1).id !== 'c' || payloads.at(-1).deckIndex !== 1) throw new Error('host did not draw first shared card');
+    await guest.adoptSharedRoundDeck(payloads.at(-1));
+    vm.runInContext("currentCard = testCards[2];", guest);
+    guest.advanceCard(true);
+    if (payloads.at(-1).id !== 'b' || payloads.at(-1).deckIndex !== 2) throw new Error('passing did not advance to the next shared card');
+    await host.adoptSharedRoundDeck(payloads.at(-1));
+    vm.runInContext("currentCard = testCards[1];", host);
+    host.advanceCard(false);
+    if (payloads.at(-1).id !== 'a' || payloads.at(-1).deckIndex !== 3) throw new Error('switching players repeated or skipped a card');
+    await guest.adoptSharedRoundDeck(payloads.at(-1));
+    vm.runInContext("currentCard = testCards[0]; warmUpEnabled = true; rebuildUnspentDeck = () => { throw new Error('shared round refilled'); };", guest);
+    guest.advanceCard(true);
+    if (vm.runInContext('currentCard !== null || unspentDeck.length !== 0', guest)) {
+        throw new Error('shared round did not finish after the final pass');
+    }
+    if (payloads.map(card => card.id).join(',') !== 'c,b,a') throw new Error('shared cards repeated');
+    const replay = guest.testPrompt.children.find(element => element.textContent === 'Answer missed questions');
+    if (!replay) throw new Error('missed-question replay is unavailable');
+    await replay.onclick();
+    const replayDeck = publishedDecks.at(-1);
+    if (!replayDeck || replayDeck.ids.length !== 2 || !replayDeck.ids.includes('a') || !replayDeck.ids.includes('c')
+        || payloads.at(-1).deckRoundId !== replayDeck.id || payloads.at(-1).deckIndex !== 1) {
+        throw new Error('missed-question replay did not publish its new shared deck before drawing');
     }
 });
 

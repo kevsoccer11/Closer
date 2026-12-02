@@ -264,11 +264,11 @@ async function loadCommunityDeck() {
 }
 window.loadCommunityDeck = loadCommunityDeck;
 
-function rebuildUnspentDeck() {
+function rebuildUnspentDeck(includePlayed = false) {
     const filteredCards = getFilteredCards();
-    let candidateCards = filteredCards;
-    const unplayed = filteredCards.filter(card => !playedCardIds.has(card.id));
-    if (unplayed.length > 0) candidateCards = unplayed;
+    const candidateCards = includePlayed || browseMode
+        ? filteredCards
+        : filteredCards.filter(card => !playedCardIds.has(card.id));
     const weightedCards = candidateCards;
     for (let i = weightedCards.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -618,6 +618,7 @@ function updateCuratedPackMeta() {
 
 function showHomeView() {
     document.body.classList.add('landing');
+    document.getElementById('compareFirstView')?.classList.add('hidden');
     document.getElementById('homeView')?.classList.remove('hidden');
     document.getElementById('exploreView')?.classList.add('hidden');
     document.getElementById('guessMeView')?.classList.add('hidden');
@@ -650,6 +651,7 @@ function showHomeView() {
 }
 function showGameView() {
     document.body.classList.remove('landing');
+    document.getElementById('compareFirstView')?.classList.add('hidden');
     document.getElementById('homeView')?.classList.add('hidden');
     document.getElementById('exploreView')?.classList.add('hidden');
     document.getElementById('guessMeView')?.classList.add('hidden');
@@ -669,6 +671,7 @@ function setActiveNavigationView(view) {
 
 function showExploreView() {
     document.body.classList.add('landing');
+    document.getElementById('compareFirstView')?.classList.add('hidden');
     document.getElementById('homeView')?.classList.add('hidden');
     document.querySelector('main')?.classList.add('hidden');
     document.querySelector('.response-section')?.classList.add('hidden');
@@ -685,6 +688,7 @@ let guessMeRefreshPending = false;
 let guessMeReplayStarting = false;
 function showGuessMeView() {
     document.body.classList.remove('landing');
+    document.getElementById('compareFirstView')?.classList.add('hidden');
     document.getElementById('homeView')?.classList.add('hidden');
     document.getElementById('exploreView')?.classList.add('hidden');
     document.querySelector('main')?.classList.add('hidden');
@@ -1039,6 +1043,15 @@ roundStats = { played: 0, passed: 0 };
     try { localStorage.setItem('closer_round_filters', JSON.stringify({ activePillars, activeTopics, activeMood, includeQuestions, includeActivities, includeMultipleChoice })); } catch (e) {}
 
     const sharedHostStart = !browseMode && window.roomRef && isSeatedRoomMember();
+    if (!browseMode && !unspentDeck.length && getFilteredCards().length) {
+        if (!confirm('You have seen all matching questions. Replay them in a new round?')) {
+            const message = 'All matching questions have been seen. Choose another selection or replay them.';
+            const status = document.getElementById('roundBuilderStatus');
+            if (status) status.textContent = message;
+            return false;
+        }
+        rebuildUnspentDeck(true);
+    }
     currentCard = null;
     if (sharedHostStart) await publishRoundDeck(); else sharedDeckRound = null;
     drawNextCard(false, !sharedHostStart);
@@ -1058,7 +1071,7 @@ roundStats = { played: 0, passed: 0 };
     }
     if (sharedHostStart) {
         try {
-            if (currentRoomGameMode === 'guess-me') await window.roomRef.child('gameMode').set('conversation');
+            if (currentRoomGameMode === 'guess-me' || currentRoomGameMode === 'compare-first') await window.roomRef.child('gameMode').set('conversation');
             await window.roomRef.child('activeCard').set({
                 ...buildSharedCardPayload(currentCard),
                 sharedRoundStartedAt: Date.now(),
@@ -1352,6 +1365,7 @@ const SWITCH_REQUEST_TIMEOUT_MS = 60 * 1000;
 
 async function isRoomGameInProgress() {
     if (!window.roomRef) return false;
+    if (currentRoomGameMode === 'compare-first') return true;
     if (currentRoomGameMode === 'guess-me') {
         const status = (await window.roomRef.child('guessMe/status').once('value')).val();
         return ['playing', 'revealing', 'paused'].includes(status);
@@ -1498,7 +1512,8 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
         setCardActionStatus('Join a room to advance the Compare First session.');
         return;
     }
-    if (activeGameMode !== 'compare-first' && unspentDeck.length === 0 && warmUpEnabled) {
+    const sharedRoundFinished = !!(window.roomRef && sharedDeckRound && !browseMode && unspentDeck.length === 0);
+    if (activeGameMode !== 'compare-first' && unspentDeck.length === 0 && warmUpEnabled && !sharedRoundFinished) {
         let nextLevel = Number(activeIntensity) + 1;
         while (nextLevel <= 3 && unspentDeck.length === 0) {
             activeIntensity = String(nextLevel);
@@ -1516,7 +1531,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             button.setAttribute('aria-pressed', String(selected));
         });
         updateRoundSummary();
-    } else if (activeGameMode !== 'compare-first' && unspentDeck.length === 0) {
+    } else if (activeGameMode !== 'compare-first' && unspentDeck.length === 0 && !sharedRoundFinished) {
         const isCuratedPack = document.body.dataset.pack && document.body.dataset.pack !== 'escalation';
         if (!isCuratedPack) {
             rebuildUnspentDeck();
@@ -1665,7 +1680,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             samePack.style.display = 'block';
             samePack.style.marginLeft = 'auto';
             samePack.style.marginRight = 'auto';
-            samePack.onclick = () => {
+            samePack.onclick = async () => {
                 const pool = getUnplayedPackCards();
                 for (let i = pool.length - 1; i > 0; i--) {
                     const j = Math.floor(Math.random() * (i + 1));
@@ -1678,6 +1693,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
                 unspentDeck = pool.slice(0, activeQuestionCount);
                 roundTotalCards = unspentDeck.length;
                 updateRoundSummary();
+                    if (window.roomRef && isSeatedRoomMember()) await publishRoundDeck(); else sharedDeckRound = null;
                 drawNextCard();
                 showGameView();
             };
@@ -1689,6 +1705,22 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
         } else {
             prompt.append(title, summary, again);
         }
+        if (getFilteredCards().length && !getFilteredCards().some(card => !playedCardIds.has(card.id))) {
+            const replay = document.createElement('button');
+            replay.type = 'button';
+            replay.className = 'btn-secondary';
+            replay.textContent = 'Replay matching questions';
+            replay.onclick = async () => {
+                rebuildUnspentDeck(true);
+                roundStats = { played: 0, passed: 0 };
+                passedCardIds = [];
+                currentCard = null;
+                if (window.roomRef && isSeatedRoomMember()) await publishRoundDeck(); else sharedDeckRound = null;
+                drawNextCard();
+                showGameView();
+            };
+            prompt.append(replay);
+        }
         if (passedCardIds.length > 0) {
             const missed = document.createElement('button');
             missed.type = 'button';
@@ -1698,7 +1730,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             missed.style.display = 'block';
             missed.style.marginLeft = 'auto';
             missed.style.marginRight = 'auto';
-            missed.onclick = () => {
+            missed.onclick = async () => {
                 const cards = passedCardIds.map(id => masterDatabase.find(c => c.id === id)).filter(Boolean);
                 const unique = [...new Map(cards.map(c => [c.id, c])).values()];
                 if (unique.length === 0) { showToast('No missed questions to replay.'); return; }
@@ -1711,6 +1743,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
                 roundStats = { played: 0, passed: 0 };
                 passedCardIds = [];
                 currentCard = null;
+                if (window.roomRef && isSeatedRoomMember()) await publishRoundDeck(); else sharedDeckRound = null;
                 drawNextCard();
                 showGameView();
             };
@@ -2154,9 +2187,9 @@ function advanceCard(passed = false) {
         if (!passedCardIds.includes(currentCard.id)) passedCardIds.push(currentCard.id);
         const isCuratedPack = document.body.dataset.pack && document.body.dataset.pack !== 'escalation';
         if (!isCuratedPack) {
-            // Return the passed card to the deck so it can appear again later.
-            const insertAt = Math.floor(Math.random() * (unspentDeck.length + 1));
-            unspentDeck.splice(insertAt, 0, currentCard);
+            // The card was already marked as played when it was drawn, so keep it
+            // out of the unspent deck instead of splicing it back in (which caused
+            // the same question to be shown again).
         }
     }
     if (currentCard?.compareFirst) {
@@ -3411,7 +3444,25 @@ function renderMyDecks() {
             if (document.body?.dataset) delete document.body.dataset.pack;
             document.getElementById('browseIndicator')?.classList.add('hidden');
             rebuildUnspentDeck();
-            if (window.roomRef && isSeatedRoomMember()) publishRoundDeck(); else sharedDeckRound = null;
+            if (!unspentDeck.length && getFilteredCards().length) {
+                if (!confirm('You have seen all questions in this deck. Replay them?')) {
+                    showToast('All questions in this deck have been seen.');
+                    return;
+                }
+                rebuildUnspentDeck(true);
+            }
+            if (window.roomRef && isSeatedRoomMember()) {
+                try {
+                    if (currentRoomGameMode === 'guess-me' || currentRoomGameMode === 'compare-first') {
+                        await window.roomRef.child('gameMode').set('conversation');
+                    }
+                    await publishRoundDeck();
+                } catch (error) {
+                    console.error('Could not switch to the custom deck:', error);
+                    showToast('Could not switch games. Check your connection and try again.');
+                    return;
+                }
+            } else sharedDeckRound = null;
             drawNextCard();
             closeDrawer();
             showGameView();
@@ -4150,6 +4201,18 @@ function renderPairManagement() {
             closeDrawer();
             openGuessMeSetup();
         });
+        if (currentRoomGameMode === 'compare-first') addChoice('Resume comparison game', 'Continue the current comparison', () => {
+            closeDrawer();
+            window.attachOpennessComparison();
+        });
+        addChoice(currentRoomGameMode === 'compare-first' ? 'Start Curious Together' : 'Curious Together', 'Explore what you are each open to', () => {
+            closeDrawer();
+            window.openCompareFirstSetup();
+        });
+        addChoice('Never Have I Ever', 'Compare past sexual experiences', () => {
+            closeDrawer();
+            window.openCompareFirstSetup(true);
+        });
         const me = window.currentRoomRole;
         const other = me === 'host' ? 'partner' : 'host';
         const otherName = roomDisplayNames[other]?.name || 'Your partner';
@@ -4631,6 +4694,7 @@ function detachRoomAccessListeners() {
         window.roomRef.child('gameMode').off('value', gameModeListener);
         gameModeListener = null;
     }
+    window.detachOpennessComparison?.();
     if (window.roomRef) window.roomRef.child('sharedDeck').off('value');
     if (joinRequestListener && pendingJoinRequestRef) {
         pendingJoinRequestRef.off('value', joinRequestListener);
@@ -4680,6 +4744,7 @@ function connectToRoom(roomCode, role) {
 
     let sharedRoundStartedBeforeModeLoaded = false;
     activeCardSyncListener = snapshot => {
+        if (currentRoomGameMode === 'compare-first') return;
         let remoteCard = snapshot.val();
         if (!remoteCard) {
             const gameVisible = !document.querySelector('main')?.classList.contains('hidden');
@@ -4774,12 +4839,18 @@ function connectToRoom(roomCode, role) {
         currentRoomGameMode = snapshot.val();
         currentRoomGameModeLoaded = true;
         renderPairManagement();
-        if (currentRoomGameMode === 'guess-me') {
+        if (currentRoomGameMode === 'compare-first') {
+            detachGuessMeListener();
+            hideGuessMeView();
+            window.attachOpennessComparison();
+        } else if (currentRoomGameMode === 'guess-me') {
+            window.detachOpennessComparison();
             sharedRoundStartedBeforeModeLoaded = false;
             closeGuessMeSetup();
             showGuessMeView();
             attachGuessMeListener();
         } else {
+            window.detachOpennessComparison();
             if (!document.getElementById('guessMeView')?.classList.contains('hidden')) {
                 detachGuessMeListener();
                 hideGuessMeView();

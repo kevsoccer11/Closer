@@ -590,7 +590,7 @@
                 <button class="btn-secondary" id="previewCustomListBtn" type="button">Preview by list</button>
             </div>
             <div class="round-builder-content">
-                <p class="round-builder-hint">Start light begins with mild cards. When you’re ready, move deeper at your own pace; the round also steps up after you’ve used the current level.</p>
+                <p class="round-builder-hint">Start light begins with mild cards. When you’re ready, move deeper at your own pace. Solo rounds also step up automatically after the current level; shared rounds end when their shared deck is complete.</p>
                 <fieldset class="round-builder-group">
                     <legend>Choose your pillars</legend>
                     <label><input type="checkbox" name="roundPillar" value="spark" checked> Spark · Fun & playful</label>
@@ -783,7 +783,8 @@
     <!-- Project Scripts -->
     <script src="js/firebase-config.js?v=425"></script>
     <script src="js/app-state.js?v=425"></script>
-    <script src="js/app-logic.js?v=425"></script>
+    <script src="js/app-logic.js?v=494"></script>
+    <script src="js/compare-first.js?v=494"></script>
     <script src="js/app.js?v=425"></script>
 
     <script>
@@ -904,6 +905,7 @@
     </section>
 </div>
     <section id="guessMeView" class="home-view hidden" aria-labelledby="guessMeTitle"></section>
+    <section id="compareFirstView" class="home-view hidden" aria-label="Comparison game"></section>
 
 
 
