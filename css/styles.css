@@ -2763,6 +2763,70 @@ h1, h2, h3, .card-prompt, .home-hero h1, .sidebar-brand strong {
     height: 20px;
     flex-shrink: 0;
 }
+.comparison-set-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 12px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+.comparison-set-choices legend {
+    font-weight: 700;
+    margin-bottom: 10px;
+}
+.comparison-set-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px;
+    border: 2px solid var(--card-border);
+    border-radius: 12px;
+    background: var(--card-bg);
+    cursor: pointer;
+}
+.comparison-set-card:has(input:checked) {
+    border-color: var(--primary);
+}
+.comparison-set-card input {
+    flex-shrink: 0;
+    margin-top: 4px;
+    accent-color: var(--primary);
+}
+.comparison-set-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.comparison-length-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.comparison-length-presets button[aria-pressed="true"] {
+    border-color: var(--primary);
+    color: var(--primary);
+    font-weight: 700;
+}
+.comparison-selection-options summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+.comparison-custom-prompts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+.comparison-custom-prompts textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+}
+#compareFirstView progress, #guessMeView progress {
+    width: 100%;
+    accent-color: var(--primary);
+}
 .comparison-entry button {
     margin: 6px 6px 0 0;
 }

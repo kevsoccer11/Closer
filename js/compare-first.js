@@ -1,11 +1,15 @@
 (() => {
     const labels = { O: 'Yes', M: 'Maybe', N: 'Not for me' };
     const experienceLabels = { H: 'I have', N: 'I haven’t', P: 'Prefer not to say' };
-    const questionCounts = { relationship: 80, sexual: 140, 'sexual-v2': 140, experience: 100 };
+    const questionCounts = { relationship: 80, sexual: 140, 'sexual-v2': 227, experience: 100 };
+    const legacySexualCount = 140;
     let room = null;
     let currentListener = null;
+    let submittedListener = null;
+    let submittedRef = null;
     let retryTimer = null;
     let generation = 0;
+    let progressGeneration = 0;
     let bank = null;
 
     function showView() {
@@ -48,7 +52,7 @@
 
     async function loadBank() {
         if (bank) return bank;
-        const response = await fetch('compare-first-questions.json?v=496', { cache: 'no-store' });
+        const response = await fetch('compare-first-questions.json?v=512', { cache: 'no-store' });
         if (!response.ok) throw new Error(`Question bank returned ${response.status}`);
         const data = await response.json();
         for (const type of Object.keys(questionCounts)) {
@@ -69,11 +73,77 @@
         generation += 1;
         clearTimeout(retryTimer);
         if (room && currentListener) room.child('compareFirst/current').off('value', currentListener);
+        if (submittedRef && submittedListener) submittedRef.off('value', submittedListener);
+        submittedRef = null;
+        submittedListener = null;
         currentListener = null;
         room = null;
         document.getElementById('compareFirstView')?.classList.add('hidden');
     }
     window.detachOpennessComparison = detach;
+
+    function watchSubmitted(sessionId) {
+        if (submittedRef && submittedListener) submittedRef.off('value', submittedListener);
+        submittedRef = null;
+        submittedListener = null;
+        if (!room || !sessionId) return;
+        submittedRef = room.child(`compareFirst/sessions/${sessionId}/submitted`);
+        submittedListener = () => window.refreshComparisonResume();
+        submittedRef.on('value', submittedListener, error => {
+            console.error('Could not monitor comparison submission status:', error);
+            showToast('Could not update your partner’s submission status.');
+        });
+    }
+
+    window.refreshComparisonResume = async () => {
+        const request = ++progressGeneration;
+        const card = document.getElementById('comparisonResumeCard');
+        if (!card) return;
+        const activeRoom = window.roomRef;
+        card.classList.add('hidden');
+        if (!activeRoom || !isSeatedRoomMember() || currentRoomGameMode !== 'compare-first') return;
+        try {
+            const uid = window.firebase.auth().currentUser.uid;
+            const id = (await activeRoom.child('compareFirst/current').once('value')).val();
+            if (!id) return;
+            const type = (await activeRoom.child(`compareFirst/sessions/${id}/type`).once('value')).val();
+            if (!type) return;
+            const data = await loadBank();
+            const meta = ['sexual-v4', 'relationship-v2', 'experience-v2', 'sexual-v5', 'relationship-v3', 'experience-v3', 'experience-v4', 'custom-v1'].includes(type)
+                ? (await activeRoom.child(`compareFirst/history/${id}`).once('value')).val() : null;
+            const questions = meta ? questionsForMetadata(data, meta) : questionsForType(data, type);
+            if (!questions) throw new Error('The saved question set is not available.');
+            const otherRole = window.currentRoomRole === 'host' ? 'partner' : 'host';
+            const partnerUid = (await activeRoom.child(`members/${otherRole}`).once('value')).val();
+            const own = (await activeRoom.child(`compareFirst/sessions/${id}/answers/${uid}`).once('value')).val();
+            const submitted = (await activeRoom.child(`compareFirst/sessions/${id}/submitted`).once('value')).val() || {};
+            let partnerDone = Boolean(submitted[partnerUid]);
+            if (own && partnerUid && !partnerDone) {
+                try {
+                    partnerDone = (await activeRoom.child(`compareFirst/sessions/${id}/answers/${partnerUid}`).once('value')).exists();
+                } catch (error) {
+                    if (error.code !== 'PERMISSION_DENIED') throw error;
+                }
+            }
+            if (request !== progressGeneration || activeRoom !== window.roomRef || currentRoomGameMode !== 'compare-first') return;
+            if (own && partnerDone) {
+                const status = document.getElementById('comparisonRoomStatus');
+                if (status) status.textContent = 'Both partners submitted. Open the game to review the results.';
+                return;
+            }
+            const draft = own || readStoredValue(draftKey(id, uid), '');
+            if (typeof draft !== 'string' || draft.length > questions.length) throw new Error('Your saved draft is invalid.');
+            document.getElementById('comparisonResumeTitle').textContent = type.startsWith('experience') ? 'Never Have I Ever' : `Curious Together · ${setName(type)}`;
+            const summary = `You: ${draft.length} of ${questions.length}${own ? ' · Submitted' : ''} · Partner: ${partnerDone ? 'Submitted' : 'Not yet confirmed'}`;
+            document.getElementById('comparisonResumeStatus').textContent = summary;
+            const status = document.getElementById('comparisonRoomStatus');
+            if (status) status.textContent = summary;
+            card.classList.remove('hidden');
+        } catch (error) {
+            console.error('Could not load comparison progress:', error);
+            showToast('Could not load comparison progress. Check your connection.');
+        }
+    };
 
     function classify(a, b) {
         a = a.toUpperCase();
@@ -106,7 +176,27 @@
         ['sexual-v2-101', 'sexual-v2-102'], ['sexual-v2-111', 'sexual-v2-112'],
         ['sexual-v2-113', 'sexual-v2-114'], ['sexual-v2-119', 'sexual-v2-120'],
         ['sexual-v2-124', 'sexual-v2-125'], ['sexual-v2-128', 'sexual-v2-129'],
-        ['sexual-v2-132', 'sexual-v2-133'], ['sexual-v2-135', 'sexual-v2-136']
+        ['sexual-v2-132', 'sexual-v2-133'], ['sexual-v2-135', 'sexual-v2-136'],
+        ['sexual-v2-141', 'sexual-v2-142'], ['sexual-v2-143', 'sexual-v2-144'],
+        ['sexual-v2-145', 'sexual-v2-146'], ['sexual-v2-147', 'sexual-v2-148'],
+        ['sexual-v2-149', 'sexual-v2-150'], ['sexual-v2-151', 'sexual-v2-152'],
+        ['sexual-v2-153', 'sexual-v2-154'], ['sexual-v2-155', 'sexual-v2-156'],
+        ['sexual-v2-157', 'sexual-v2-158'], ['sexual-v2-159', 'sexual-v2-160'],
+        ['sexual-v2-161', 'sexual-v2-162'], ['sexual-v2-163', 'sexual-v2-164'],
+        ['sexual-v2-165', 'sexual-v2-166'], ['sexual-v2-167', 'sexual-v2-168'],
+        ['sexual-v2-169', 'sexual-v2-170'], ['sexual-v2-171', 'sexual-v2-172'],
+        ['sexual-v2-173', 'sexual-v2-174'], ['sexual-v2-175', 'sexual-v2-176'],
+        ['sexual-v2-177', 'sexual-v2-178'], ['sexual-v2-179', 'sexual-v2-180'],
+        ['sexual-v2-181', 'sexual-v2-182'], ['sexual-v2-183', 'sexual-v2-184'],
+        ['sexual-v2-185', 'sexual-v2-186'], ['sexual-v2-187', 'sexual-v2-188'],
+        ['sexual-v2-189', 'sexual-v2-190'], ['sexual-v2-191', 'sexual-v2-192'],
+        ['sexual-v2-193', 'sexual-v2-194'], ['sexual-v2-195', 'sexual-v2-196'],
+        ['sexual-v2-197', 'sexual-v2-198'], ['sexual-v2-200', 'sexual-v2-201'],
+        ['sexual-v2-202', 'sexual-v2-203'], ['sexual-v2-207', 'sexual-v2-208'],
+        ['sexual-v2-209', 'sexual-v2-210'], ['sexual-v2-211', 'sexual-v2-212'],
+        ['sexual-v2-213', 'sexual-v2-214'], ['sexual-v2-215', 'sexual-v2-216'],
+        ['sexual-v2-217', 'sexual-v2-218'], ['sexual-v2-219', 'sexual-v2-220'],
+        ['sexual-v2-221', 'sexual-v2-222'], ['sexual-v2-223', 'sexual-v2-224']
     ];
 
     function selectQuestions(bank, length, seed) {
@@ -120,8 +210,73 @@
         return questions.slice(0, length);
     }
 
-    function results(view, questions, own, partner, type, fromHistory = false) {
-        const experience = type === 'experience' || type === 'experience-v2';
+    function bankTypeFor(type) {
+        return ['sexual-v3', 'sexual-v4', 'sexual-v5'].includes(type) ? 'sexual-v2' : ['relationship-v2', 'relationship-v3'].includes(type) ? 'relationship' : ['experience-v2', 'experience-v3', 'experience-v4'].includes(type) ? 'experience' : type;
+    }
+
+    function setName(type) {
+        return type === 'custom-v1' ? 'Custom prompts' : bankTypeFor(type) === 'relationship' ? 'Life Together' : 'Bold & Intimate';
+    }
+
+    function questionsForType(data, type) {
+        const questions = data[bankTypeFor(type)];
+        return questions && ['sexual-v2', 'sexual-v3', 'sexual-v4'].includes(type)
+            ? questions.slice(0, legacySexualCount) : questions;
+    }
+
+    function questionsForMetadata(data, meta) {
+        if (meta.type === 'custom-v1') {
+            if (typeof meta.prompts !== 'string' || meta.prompts.length > 10000
+                || !Number.isInteger(meta.length) || meta.length < 1 || meta.length > 50
+                || !Number.isInteger(meta.seed) || meta.seed < 1 || meta.seed > 2147483647) {
+                throw new Error('The saved custom prompts are invalid.');
+            }
+            const prompts = meta.prompts.split('\n');
+            if (prompts.length !== meta.length || prompts.some(prompt => !prompt.trim() || prompt.length > 200)) {
+                throw new Error('The saved custom prompts do not match this round.');
+            }
+            return prompts.map((prompt, index) => ({ id: `custom-${index + 1}`, prompt }));
+        }
+        const questions = questionsForType(data, meta.type);
+        if (!questions || !Number.isInteger(meta.length) || meta.length < 1 || meta.length > questions.length
+            || !Number.isInteger(meta.seed) || meta.seed < 1 || meta.seed > 2147483647) throw new Error('The saved question selection is invalid.');
+        if (!meta.selection) {
+            if (['sexual-v5', 'relationship-v3', 'experience-v3', 'experience-v4'].includes(meta.type)) throw new Error('The saved question selection is missing.');
+            return selectQuestions(questions, meta.length, meta.seed);
+        }
+        const ids = meta.selection.split(',');
+        const byId = new Map(questions.map(question => [question.id, question]));
+        if (ids.length !== meta.length || new Set(ids).size !== ids.length || ids.some(id => !byId.has(id))) {
+            throw new Error('The saved question selection is invalid.');
+        }
+        return ids.map(id => byId.get(id));
+    }
+
+    async function completedEntries(historyRoom, uid, partnerUid) {
+        const entries = (await historyRoom.child('compareFirst/history').once('value')).val() || {};
+        const completed = [];
+        for (const [id, meta] of Object.entries(entries)) {
+            const answers = historyRoom.child(`compareFirst/sessions/${id}/answers`);
+            const own = await answers.child(uid).once('value');
+            if (!own.exists()) continue;
+            try {
+                const partner = await answers.child(partnerUid).once('value');
+                if (partner.exists()) completed.push({ id, meta, own: own.val(), partner: partner.val() });
+            } catch (error) {
+                if (error.code !== 'PERMISSION_DENIED') throw error;
+            }
+        }
+        return completed;
+    }
+
+    function experiencePrompt(question, type) {
+        return type === 'experience-v4'
+            ? `Before you and your current partner were together, had you ever ${question.prompt}?`
+            : `Have you ever ${question.prompt}?`;
+    }
+
+    function results(view, questions, own, partner, type, sessionId, fromHistory = false) {
+        const experience = ['experience', 'experience-v2', 'experience-v3', 'experience-v4'].includes(type);
         const answerLabels = experience ? experienceLabels : labels;
         const classifyAnswer = experience ? classifyExperience : classify;
         const groups = experience
@@ -130,16 +285,18 @@
         const directionalIds = new Set(rolePairs.flat());
         const questionGroup = i => {
             const group = classifyAnswer(own[i], partner[i]);
-            return group === 'Matching yes' && ['sexual-v3', 'sexual-v4'].includes(type) && directionalIds.has(questions[i].id)
+            return group === 'Matching yes' && ['sexual-v3', 'sexual-v4', 'sexual-v5'].includes(type) && directionalIds.has(questions[i].id)
                 ? 'Same role yes' : group;
         };
-        if (!experience && ['sexual-v3', 'sexual-v4'].includes(type)) groups.splice(1, 0, 'Same role yes');
+        if (!experience && ['sexual-v3', 'sexual-v4', 'sexual-v5'].includes(type)) groups.splice(1, 0, 'Same role yes');
         view.replaceChildren(element('h2', experience ? 'Never Have I Ever results' : 'Curious Together results'));
         view.append(element('p', experience
             ? 'Past experiences are not consent or an indication of what anyone wants now. Respect a choice not to share, and only discuss what feels comfortable.'
             : 'Your answers are a starting point for conversation, not consent or an obligation. A “Not for me” is a boundary to respect; preferences can change.'));
-        if (!experience) view.append(element('p', 'Questions with a Not for me appear in that group first, followed by those with a Maybe. Same role yes means you both answered Yes to the same directional prompt, not necessarily complementary roles.'));
-        const hasFantasy = type === 'sexual-v3' || type === 'sexual-v4';
+        if (!experience) view.append(element('p', type === 'custom-v1'
+            ? 'Questions with a Not for me appear in that group first, followed by those with a Maybe.'
+            : 'Questions with a Not for me appear in that group first, followed by those with a Maybe. Same role yes means you both answered Yes to the same directional prompt, not necessarily complementary roles.'));
+        const hasFantasy = ['sexual-v3', 'sexual-v4', 'sexual-v5', 'custom-v1'].includes(type);
         if (hasFantasy) view.append(element('p', 'Fantasies are also collected separately. A fantasy is not necessarily something someone wants to do.'));
         view.append(element('p', 'Open a group to review each question and both answers.'));
         if (hasFantasy) groups.push('Fantasies');
@@ -150,16 +307,30 @@
             const section = element('details', '', `drawer-item comparison-result comparison-result-${group.toLowerCase().replace(/[^a-z]+/g, '-')}`);
             section.append(element('summary', `${group} (${indices.length})`));
             for (const i of indices) {
-                const prompt = experience ? `Have you ever ${questions[i].prompt}?` : questions[i].prompt;
+                const prompt = experience ? experiencePrompt(questions[i], type) : questions[i].prompt;
                 const formatAnswer = answer => {
                     const marked = !experience && answer !== answer.toUpperCase();
                     return `${answerLabels[answer.toUpperCase()]}${marked ? ' (Fantasy)' : ''}`;
                 };
                 section.append(element('p', `${prompt} — You: ${formatAnswer(own[i])}; partner: ${formatAnswer(partner[i])}`));
+                if (!['sexual-v4', 'relationship-v2', 'experience-v2', 'sexual-v5', 'relationship-v3', 'experience-v3', 'experience-v4', 'custom-v1'].includes(type)) continue;
+                const save = button('Save for a conversation', async () => {
+                    save.disabled = true;
+                    try {
+                        const saved = room.child(`compareFirst/sessions/${sessionId}/savedQuestions/${questions[i].id}`);
+                        const existing = (await saved.once('value')).val();
+                        if (!existing) await saved.set(window.firebase.auth().currentUser.uid);
+                        save.textContent = 'Saved for a conversation';
+                    } catch (error) {
+                        save.disabled = false;
+                        report(error);
+                    }
+                });
+                section.append(save);
             }
             view.append(section);
         }
-        if (type === 'sexual-v3' || type === 'sexual-v4') {
+        if (hasFantasy && type !== 'custom-v1') {
             const byId = new Map(questions.map((question, index) => [question.id, index]));
             const complementary = [];
             for (const [first, second] of rolePairs) {
@@ -175,7 +346,12 @@
             complementary.forEach(text => section.append(element('p', text)));
             view.append(section);
         }
-        if (fromHistory) view.append(button('Back to history', () => window.openComparisonHistory()));
+        if (fromHistory === 'saved') view.append(button('Back to saved conversations', () => window.openSavedConversations()));
+        else if (fromHistory) view.append(button('Back to history', () => window.openComparisonHistory()));
+        if (['sexual-v4', 'relationship-v2', 'experience-v2', 'sexual-v5', 'relationship-v3', 'experience-v3', 'experience-v4', 'custom-v1'].includes(type)) {
+            view.append(button('Saved conversations', () => window.openSavedConversations()));
+            view.append(button('Comparison history', () => window.openComparisonHistory()));
+        }
         view.append(button('Back to home', showHomeView));
     }
 
@@ -192,17 +368,15 @@
             }
             return;
         }
-        const bankType = ['sexual-v3', 'sexual-v4'].includes(type) ? 'sexual-v2' : type === 'relationship-v2' ? 'relationship' : type === 'experience-v2' ? 'experience' : type;
-        let questions = (await loadBank())[bankType];
-        if (!questions) throw new Error('The question set is not available.');
-        if (['sexual-v4', 'relationship-v2', 'experience-v2'].includes(type)) {
+        let questions = questionsForType(await loadBank(), type);
+        if (['sexual-v4', 'relationship-v2', 'experience-v2', 'sexual-v5', 'relationship-v3', 'experience-v3', 'experience-v4', 'custom-v1'].includes(type)) {
             const meta = (await sessionRoom.child(`compareFirst/history/${sessionId}`).once('value')).val();
-            if (!meta || meta.type !== type || !Number.isInteger(meta.length) || meta.length < 1 || meta.length > questions.length
-                || !Number.isInteger(meta.seed) || meta.seed < 1 || meta.seed > 2147483647) throw new Error('The saved question selection is invalid.');
-            questions = selectQuestions(questions, meta.length, meta.seed);
+            if (!meta || meta.type !== type) throw new Error('The saved question selection is invalid.');
+            questions = questionsForMetadata(await loadBank(), meta);
         }
-        const experience = type === 'experience' || type === 'experience-v2';
-        const supportsFantasy = type === 'sexual-v3' || type === 'sexual-v4';
+        if (!questions) throw new Error('The question set is not available.');
+        const experience = ['experience', 'experience-v2', 'experience-v3', 'experience-v4'].includes(type);
+        const supportsFantasy = ['sexual-v3', 'sexual-v4', 'sexual-v5', 'custom-v1'].includes(type);
         const answerLabels = experience ? experienceLabels : labels;
         const validAnswers = experience ? /^[HNP]*$/ : supportsFantasy ? /^[OMNomn]*$/ : /^[OMN]*$/;
         if (token !== generation || sessionRoom !== room) return;
@@ -242,7 +416,7 @@
                 const partner = (await partnerRef.once('value')).val();
                 if (token !== generation || sessionRoom !== room) return;
                 if (typeof partner === 'string' && partner.length === questions.length && validAnswers.test(partner)) {
-                    results(view, questions, draft, partner, type, fromHistory);
+                    results(view, questions, draft, partner, type, sessionId, fromHistory);
                     return;
                 }
                 if (partner !== null) throw new Error('Your partner’s answers do not match this question set.');
@@ -257,10 +431,13 @@
 
         function renderQuestion() {
             if (token !== generation || sessionRoom !== room) return;
-            view.replaceChildren(element('h2', experience ? 'Never Have I Ever' : `Curious Together · ${bankType === 'relationship' ? 'Non-sexual' : 'Sexual'}`));
+            view.replaceChildren(element('h2', experience ? 'Never Have I Ever' : `Curious Together · ${setName(type)}`));
             if (fromHistory && !storedAnswer) throw new Error('You have not completed this round.');
             if (storedAnswer) {
-                view.append(element('p', 'Your answers are saved privately. Waiting for your partner to finish.'));
+                view.append(element('p', 'You’re done · Waiting for your partner. Your answers stay private until both of you submit.'));
+                const marker = sessionRoom.child(`compareFirst/sessions/${sessionId}/submitted/${uid}`);
+                marker.once('value').then(snapshot => snapshot.val() === true ? null : marker.set(true)).catch(report);
+                view.append(button('Back to home', showHomeView));
                 waitForPartner();
                 return;
             }
@@ -271,9 +448,18 @@
                     submit.disabled = true;
                     try {
                         await answerRef.set(draft);
+                        let markerError = null;
+                        try {
+                            await sessionRoom.child(`compareFirst/sessions/${sessionId}/submitted/${uid}`).set(true);
+                        } catch (error) {
+                            markerError = error;
+                        }
+                        window.refreshComparisonResume();
                         localStorage.removeItem(key);
                         if (supportsFantasy) localStorage.removeItem(fantasyKey);
                         view.replaceChildren(element('h2', 'Answers submitted'), element('p', 'Waiting for your partner to finish. Your answers remain private until both of you submit.'));
+                        view.append(button('Back to home', showHomeView));
+                        if (markerError) report(markerError);
                         waitForPartner();
                     } catch (error) {
                         submit.disabled = false;
@@ -284,11 +470,17 @@
                 return;
             }
             view.append(element('p', experience
-                ? `Question ${draft.length + 1} of ${questions.length} · Have you ever…`
+                ? `Question ${draft.length + 1} of ${questions.length} · ${type === 'experience-v4' ? 'Before you and your current partner were together, had you ever…' : 'Have you ever…'}`
                 : `Question ${draft.length + 1} of ${questions.length} · Would you be interested in trying this?`));
+            const progress = element('progress');
+            progress.max = questions.length;
+            progress.value = draft.length;
+            progress.setAttribute('aria-label', `${draft.length} of ${questions.length} questions answered`);
+            view.append(progress);
             view.append(element('h3', questions[draft.length].prompt));
             view.append(element('p', experience
-                ? 'Answer about your past, with or without your current partner. You can choose not to share.'
+                ? type === 'experience-v4' ? 'Answer only about experiences before you and your current partner were together. You can choose not to share.'
+                    : 'Answer about your past, with or without your current partner. You can choose not to share.'
                 : 'Choose what feels right for you. Maybe is not a commitment; either partner can change their mind.'));
             let fantasy = null;
             if (supportsFantasy) {
@@ -320,6 +512,7 @@
                 }, 'btn-primary'));
             }
             if (draft.length) view.append(button('Back', goBack));
+            view.append(button('Leave and resume later', showHomeView));
         }
         showView();
         renderQuestion();
@@ -334,6 +527,7 @@
         view.replaceChildren(element('p', 'Loading comparison game…'));
         currentListener = snapshot => {
             const sessionId = snapshot.val();
+            watchSubmitted(sessionId);
             const token = ++generation;
             clearTimeout(retryTimer);
             showIncomingSession();
@@ -362,9 +556,11 @@
         currentListener = snapshot => {
             if (initialSnapshot) {
                 initialSnapshot = false;
+                watchSubmitted(snapshot.val());
                 return;
             }
             const sessionId = snapshot.val();
+            watchSubmitted(sessionId);
             if (!sessionId) return;
             const sessionToken = ++generation;
             clearTimeout(retryTimer);
@@ -418,9 +614,12 @@
             }
             if (!completed.length) view.append(element('p', 'No completed rounds have been saved yet.'));
             for (const { id, meta, votes } of completed) {
-                const title = meta.type === 'experience-v2' ? 'Never Have I Ever' : meta.type === 'sexual-v4' ? 'Curious Together · Sexual' : 'Curious Together · Non-sexual';
+                const title = meta.type.startsWith('experience') ? 'Never Have I Ever' : `Curious Together · ${setName(meta.type)}`;
                 const card = element('section', '', 'drawer-item');
                 card.append(element('h3', title), element('p', `${new Date(meta.createdAt).toLocaleDateString()} · ${meta.length} questions`));
+                if (meta.type.startsWith('experience')) card.append(element('p', meta.type === 'experience-v4'
+                    ? 'Experiences before you and your current partner were together.'
+                    : 'Earlier round: experiences could include your current partner.'));
                 card.append(button('Review answers', () => {
                     const reviewToken = ++generation;
                     clearTimeout(retryTimer);
@@ -463,30 +662,185 @@
         }
     };
 
-    async function startSession(type, title, start, lengthInput) {
+    window.openSavedConversations = async () => {
+        if (!window.roomRef || !isSeatedRoomMember()) {
+            showToast('Connect to your room to view saved conversations.');
+            return;
+        }
+        detach();
+        room = window.roomRef;
+        const savedRoom = room;
+        const token = ++generation;
+        showIncomingSession();
+        const view = document.getElementById('compareFirstView');
+        view.replaceChildren(element('h2', 'Saved conversations'), element('p', 'Loading saved questions…'));
+        let initialSnapshot = true;
+        currentListener = snapshot => {
+            if (initialSnapshot) { initialSnapshot = false; watchSubmitted(snapshot.val()); return; }
+            if (!snapshot.val()) return;
+            watchSubmitted(snapshot.val());
+            const nextToken = ++generation;
+            showIncomingSession();
+            renderSession(snapshot.val(), nextToken).catch(report);
+        };
+        savedRoom.child('compareFirst/current').on('value', currentListener, report);
+        try {
+            const uid = window.firebase.auth().currentUser.uid;
+            const partnerUid = (await savedRoom.child(`members/${window.currentRoomRole === 'host' ? 'partner' : 'host'}`).once('value')).val();
+            if (!partnerUid) throw new Error('Your partner is not a member of this room.');
+            const entries = await completedEntries(savedRoom, uid, partnerUid);
+            const data = await loadBank();
+            const items = [];
+            for (const { id, meta, own, partner } of entries) {
+                const questions = questionsForMetadata(data, meta);
+                const experience = meta.type.startsWith('experience');
+                const validAnswers = experience ? /^[HNP]+$/ : meta.type.startsWith('sexual') || meta.type === 'custom-v1' ? /^[OMNomn]+$/ : /^[OMN]+$/;
+                if (typeof own !== 'string' || typeof partner !== 'string' || own.length !== questions.length || partner.length !== questions.length
+                    || !validAnswers.test(own) || !validAnswers.test(partner)) throw new Error('Saved answers do not match their original round.');
+                const saved = (await savedRoom.child(`compareFirst/sessions/${id}/savedQuestions`).once('value')).val() || {};
+                for (const [questionId, savedBy] of Object.entries(saved)) {
+                    const index = questions.findIndex(q => q.id === questionId);
+                    if (index < 0) throw new Error('A saved conversation does not match its original round.');
+                    items.push({ id, meta, question: questions[index], savedBy, own: own[index], partner: partner[index] });
+                }
+            }
+            if (token !== generation || room !== savedRoom) return;
+            view.replaceChildren(element('h2', 'Saved conversations'));
+            view.append(element('p', 'Saved questions are an invitation to talk, not consent or a change to either answer. Either partner can remove a question.'));
+            if (!items.length) view.append(element('p', 'No conversations saved yet. Save a question from a completed result.'));
+            for (const { id, meta, question, savedBy, own, partner } of items) {
+                const card = element('section', '', 'drawer-item');
+                const prompt = meta.type.startsWith('experience') ? experiencePrompt(question, meta.type) : question.prompt;
+                const answerLabels = meta.type.startsWith('experience') ? experienceLabels : labels;
+                const formatAnswer = answer => `${answerLabels[answer.toUpperCase()]}${answer !== answer.toUpperCase() ? ' (Fantasy)' : ''}`;
+                card.append(element('h3', prompt), element('p', `You: ${formatAnswer(own)}; partner: ${formatAnswer(partner)}`),
+                    element('p', `Saved by ${savedBy === uid ? 'you' : 'your partner'} · ${new Date(meta.createdAt).toLocaleDateString()}`));
+                card.append(button('View original result', () => {
+                    const reviewToken = ++generation;
+                    renderSession(id, reviewToken, 'saved').catch(report);
+                }));
+                const remove = button('Remove from list', async () => {
+                    remove.disabled = true;
+                    try {
+                        await savedRoom.child(`compareFirst/sessions/${id}/savedQuestions/${question.id}`).remove();
+                        await window.openSavedConversations();
+                    } catch (error) {
+                        remove.disabled = false;
+                        report(error);
+                    }
+                });
+                card.append(remove);
+                view.append(card);
+            }
+            view.append(button('Back to home', showHomeView));
+        } catch (error) {
+            if (token === generation && room === savedRoom) report(error);
+        }
+    };
+
+    async function questionPool(type, mode) {
+        if (!['random', 'fresh', 'revisit'].includes(mode)) throw new Error('Choose a valid question selection.');
+        const data = await loadBank();
+        const questions = data[bankTypeFor(type)];
+        if (mode === 'random') return questions;
+        const uid = window.firebase.auth().currentUser.uid;
+        const otherRole = window.currentRoomRole === 'host' ? 'partner' : 'host';
+        const partnerUid = (await window.roomRef.child(`members/${otherRole}`).once('value')).val();
+        if (!partnerUid) throw new Error('Your partner is not a member of this room.');
+        const entries = await completedEntries(window.roomRef, uid, partnerUid);
+        const seen = new Set();
+        for (const { meta } of entries) {
+            if (bankTypeFor(meta.type) === bankTypeFor(type)
+                && (type !== 'experience-v4' || meta.type === 'experience-v4')) {
+                questionsForMetadata(data, meta).forEach(question => seen.add(question.id));
+            }
+        }
+        return questions.filter(question => mode === 'fresh' ? !seen.has(question.id) : seen.has(question.id));
+    }
+
+    async function startSession(type, title, start, lengthInput, modeInput) {
+        if (start.starting) return;
+        start.starting = true;
         start.disabled = true;
         try {
             const count = Number(lengthInput.value);
+            const mode = modeInput.value;
             const max = type === 'sexual-v4' ? 140 : type === 'relationship-v2' ? 80 : 100;
             if (!Number.isInteger(count) || count < 1 || count > max) throw new Error(`Choose a whole number from 1 to ${max}.`);
-            await loadBank();
+            let pool = await questionPool(type, mode);
+            if (count > pool.length) throw new Error(`Only ${pool.length} ${mode === 'fresh' ? 'fresh' : 'previously played'} questions are available. Choose a shorter round or another selection.`);
             if (!(await confirmRoomSwitch(title))) {
-                start.disabled = false;
                 return;
             }
+            pool = await questionPool(type, mode);
+            if (count > pool.length) throw new Error(`Only ${pool.length} ${mode === 'fresh' ? 'fresh' : 'previously played'} questions are available. Choose a shorter round or another selection.`);
             const sessionId = createCardRoundId();
-            await window.roomRef.child(`compareFirst/sessions/${sessionId}/type`).set(type);
-            await window.roomRef.child(`compareFirst/history/${sessionId}`).set({
-                type, length: count, seed: Math.floor(Math.random() * 2147483646) + 1,
+            const sessionType = type === 'experience-v4' || (mode === 'random' && type !== 'sexual-v4') ? type
+                : ({ 'sexual-v4': 'sexual-v5', 'relationship-v2': 'relationship-v3' })[type];
+            await window.roomRef.child(`compareFirst/sessions/${sessionId}/type`).set(sessionType);
+            const seed = Math.floor(Math.random() * 2147483646) + 1;
+            const metadata = {
+                type: sessionType, length: count, seed,
                 createdAt: firebase.database.ServerValue.TIMESTAMP
-            });
+            };
+            if (sessionType !== type || type === 'experience-v4') metadata.selection = selectQuestions(pool, count, seed).map(question => question.id).join(',');
+            await window.roomRef.child(`compareFirst/history/${sessionId}`).set(metadata);
             await window.roomRef.child('compareFirst/current').set(sessionId);
             await window.roomRef.child('gameMode').set('compare-first');
             if (!currentListener) window.attachOpennessComparison();
         } catch (error) {
-            start.disabled = false;
             report(error);
+        } finally {
+            start.starting = false;
+            if (start.refreshState) start.refreshState();
+            else start.disabled = false;
         }
+    }
+
+    function openCustomComparisonSetup() {
+        const view = document.getElementById('compareFirstView');
+        view.replaceChildren(element('h2', 'Custom prompts'));
+        view.append(element('p', 'Write one prompt per line, up to 50 prompts and 200 characters each. Both partners will see every prompt when the round starts.'));
+        view.append(element('p', 'Prompts and answers are stored in the room and accessible to Firebase administrators. Completed rounds remain in history until both partners approve deletion.'));
+        view.append(element('p', 'Answers express interest, not consent or an obligation. Either partner can change their mind.'));
+        const label = element('label', 'Your prompts', 'comparison-custom-prompts');
+        const input = element('textarea');
+        input.rows = 8;
+        input.maxLength = 10000;
+        input.placeholder = 'One prompt per line';
+        label.append(input);
+        const start = button('Start custom round', async () => {
+            if (start.starting) return;
+            start.starting = true;
+            start.disabled = true;
+            try {
+                const prompts = input.value.split(/\r?\n/).map(prompt => prompt.trim()).filter(Boolean);
+                if (!prompts.length || prompts.length > 50 || prompts.some(prompt => prompt.length > 200)
+                    || prompts.join('\n').length > 10000) {
+                    throw new Error('Enter 1 to 50 prompts, each no longer than 200 characters.');
+                }
+                if (new Set(prompts.map(prompt => prompt.toLowerCase())).size !== prompts.length) {
+                    throw new Error('Remove duplicate prompts before starting.');
+                }
+                if (!window.roomRef || !isSeatedRoomMember() || !partnerConnected) throw new Error('Connect both partners in a room first.');
+                if (!(await confirmRoomSwitch('Curious Together: Custom prompts'))) return;
+                const sessionId = createCardRoundId();
+                await window.roomRef.child(`compareFirst/sessions/${sessionId}/type`).set('custom-v1');
+                await window.roomRef.child(`compareFirst/history/${sessionId}`).set({
+                    type: 'custom-v1', length: prompts.length, seed: 1, prompts: prompts.join('\n'),
+                    createdAt: firebase.database.ServerValue.TIMESTAMP
+                });
+                await window.roomRef.child('compareFirst/current').set(sessionId);
+                await window.roomRef.child('gameMode').set('compare-first');
+                if (!currentListener) window.attachOpennessComparison();
+            } catch (error) {
+                report(error);
+            } finally {
+                start.starting = false;
+                start.disabled = false;
+            }
+        }, 'btn-primary');
+        view.append(label, start, button('Back to Curious Together', () => window.openCompareFirstSetup()));
     }
 
     window.openCompareFirstSetup = (experience = false) => {
@@ -499,33 +853,155 @@
         const view = document.getElementById('compareFirstView');
         if (experience) {
             view.replaceChildren(element('h2', 'Never Have I Ever'));
-            view.append(element('p', 'Explore past sexual experiences, with or without your current partner. Results appear after both of you submit; past experience is not consent.'));
+            view.append(element('p', 'Explore sexual experiences from before you and your current partner were together. Results appear after both of you submit; past experience is not consent.'));
             const length = lengthControl(view, 100);
-            const start = button('Start Never Have I Ever', () => startSession('experience-v2', 'Never Have I Ever', start, length), 'btn-primary');
+            const mode = selectionControl(view, 'experience-v4');
+            const start = button('Start Never Have I Ever', () => startSession('experience-v4', 'Never Have I Ever', start, length, mode), 'btn-primary');
+            setupSummary(view, length, mode, start, () => 'Never Have I Ever');
             view.append(start, button('Back to home', showHomeView));
             return;
         }
         view.replaceChildren(element('h2', 'Curious Together'));
         view.append(element('p', 'Choose one set. Each of you answers privately; results appear only when both have finished. You can change your mind at any time.'));
-        for (const [type, name, max] of [['relationship-v2', 'Non-sexual', 80], ['sexual-v4', 'Sexual', 140]]) {
-            view.append(element('h3', name));
-            const length = lengthControl(view, max);
-            const start = button(`${name} questions`, () => startSession(type, `Curious Together: ${name}`, start, length), 'btn-primary');
-            view.append(start);
+        const sets = [
+            { type: 'relationship-v2', name: 'Life Together', max: 80, description: 'Dates, adventures, everyday moments, and shared experiences. No sexual questions.' },
+            { type: 'sexual-v4', name: 'Bold & Intimate', max: 140, description: 'Direct questions about sex, fantasies, and boundaries.' }
+        ];
+        let selected = sets[0];
+        const fieldset = element('fieldset', '', 'comparison-set-choices');
+        fieldset.append(element('legend', 'Choose a question set'));
+        const inputs = [];
+        for (const choice of sets) {
+            const label = element('label', '', 'comparison-set-card');
+            const radio = element('input');
+            radio.type = 'radio';
+            radio.name = 'comparisonQuestionSet';
+            radio.value = choice.type;
+            radio.checked = choice === selected;
+            const text = element('span', '', 'comparison-set-card-text');
+            text.append(element('strong', choice.name), element('span', choice.description));
+            label.append(radio, text);
+            fieldset.append(label);
+            inputs.push({ radio, choice });
         }
-        view.append(button('Back to home', showHomeView));
+        view.append(fieldset);
+        const length = lengthControl(view, selected.max);
+        const mode = selectionControl(view, () => selected.type);
+        const start = button('Start Life Together', () => startSession(selected.type, `Curious Together: ${selected.name}`, start, length, mode), 'btn-primary');
+        const updateSummary = setupSummary(view, length, mode, start, () => selected.name);
+        for (const { radio, choice } of inputs) {
+            radio.onchange = () => {
+                if (!radio.checked) return;
+                const wasFullLength = Number(length.value) === selected.max;
+                selected = choice;
+                length.max = String(choice.max);
+                length.parentNode.children[0].textContent = `Number of questions (1–${choice.max})`;
+                if (wasFullLength || Number(length.value) > choice.max) length.value = String(choice.max);
+                updateSummary();
+                return mode.onchange();
+            };
+        }
+        view.append(start, button('Create a custom prompt round', openCustomComparisonSetup), button('Back to home', showHomeView));
     };
 
     function lengthControl(view, max) {
-        const label = element('label', `Number of questions (1–${max})`);
+        const label = element('label');
+        label.append(element('span', `Number of questions (1–${max})`));
         const input = element('input');
         input.type = 'number';
         input.min = '1';
         input.max = String(max);
         input.step = '1';
-        input.value = String(max);
+        input.value = '20';
         label.append(input);
-        view.append(label);
+        const presets = element('div', '', 'comparison-length-presets');
+        presets.setAttribute('aria-label', 'Quick round lengths');
+        const presetButtons = [];
+        const updatePresets = () => presetButtons.forEach(preset => preset.setAttribute('aria-pressed', String(preset.textContent === input.value)));
+        for (const count of [10, 20, 40]) {
+            const preset = button(String(count), () => {
+                input.value = String(count);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            presetButtons.push(preset);
+            presets.append(preset);
+        }
+        input.addEventListener('input', updatePresets);
+        updatePresets();
+        view.append(presets, label);
         return input;
+    }
+
+    function selectionControl(view, getType) {
+        const options = element('details', '', 'comparison-selection-options');
+        options.append(element('summary', 'Question options'));
+        const label = element('label', 'Question selection');
+        const select = element('select');
+        for (const [value, text] of [['random', 'Random mix'], ['fresh', 'Fresh questions'], ['revisit', 'Revisit questions']]) {
+            const option = element('option', text);
+            option.value = value;
+            select.append(option);
+        }
+        select.value = 'fresh';
+        const status = element('p', 'Checking available questions…');
+        status.setAttribute('aria-live', 'polite');
+        select.availableCount = null;
+        let request = 0;
+        select.onchange = async () => {
+            const mode = select.value;
+            const type = typeof getType === 'function' ? getType() : getType;
+            const current = ++request;
+            select.availableCount = null;
+            select.onAvailabilityChange?.();
+            if (mode === 'random') {
+                select.availableCount = questionCounts[bankTypeFor(type)];
+                status.textContent = 'Random mix includes all questions in this set.';
+                select.onAvailabilityChange?.();
+                return;
+            }
+            status.textContent = 'Checking available questions…';
+            try {
+                const pool = await questionPool(type, mode);
+                if (current === request) {
+                    select.availableCount = pool.length;
+                    status.textContent = `${pool.length} questions available. Deleted results and older rounds without history are not counted.${type === 'experience-v4' ? ' Earlier Never Have I Ever rounds had a different timeframe and are not counted.' : ''}`;
+                    select.onAvailabilityChange?.();
+                }
+            } catch (error) {
+                if (current !== request) return;
+                report(error);
+                status.textContent = 'Could not check availability.';
+                select.onAvailabilityChange?.();
+            }
+        };
+        label.append(select);
+        options.append(label);
+        view.append(options, status);
+        select.onchange();
+        return select;
+    }
+
+    function setupSummary(view, length, mode, start, getName) {
+        const summary = element('p', '', 'comparison-setup-summary');
+        summary.setAttribute('aria-live', 'polite');
+        const update = () => {
+            const names = { fresh: 'fresh questions', random: 'random questions', revisit: 'previously played questions' };
+            start.textContent = `Start ${getName()}`;
+            const count = Number(length.value);
+            const available = mode.availableCount;
+            const valid = Number.isInteger(count) && count >= 1 && count <= Number(length.max);
+            start.disabled = Boolean(start.starting) || !valid || available === null || count > available;
+            summary.textContent = available === null ? 'Checking question availability…'
+                : !valid ? `Choose a whole number from 1 to ${length.max}.`
+                    : count > available ? `Only ${available} questions are available. Choose a shorter round or another option.`
+                        : `${count} ${names[mode.value]} · Both partners play privately`;
+        };
+        length.addEventListener('input', update);
+        mode.addEventListener('change', update);
+        mode.onAvailabilityChange = update;
+        start.refreshState = update;
+        view.append(summary);
+        update();
+        return update;
     }
 })();

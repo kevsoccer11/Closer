@@ -450,6 +450,17 @@ setTimeout(() => {
         if (event.target === event.currentTarget) closeRoundBuilder();
     });
     // Guess Me setup modal interactions
+    const guessMeCount = document.getElementById('guessMeQuestionCount');
+    const guessMePresets = document.querySelectorAll('#guessMeLengthPresets [data-count]');
+    const updateGuessMePresets = () => guessMePresets.forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.count === guessMeCount?.value));
+    });
+    guessMePresets.forEach(button => button.addEventListener('click', () => {
+        if (!guessMeCount) return;
+        guessMeCount.value = button.dataset.count;
+        updateGuessMePresets();
+    }));
+    guessMeCount?.addEventListener('input', updateGuessMePresets);
     document.getElementById('guessMeSetupModal')?.addEventListener('click', event => {
         if (event.target === event.currentTarget) closeGuessMeSetup();
     });

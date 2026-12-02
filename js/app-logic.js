@@ -630,6 +630,7 @@ function showHomeView() {
     if (continueCard) {
         continueCard.classList.toggle('hidden', !hasSaved);
     }
+    window.refreshComparisonResume?.();
     const list = document.getElementById('homeDecksList');
     if (list) {
         list.innerHTML = '';
@@ -1672,6 +1673,16 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
         title.textContent = 'Conversation complete';
         const summary = document.createElement('p');
         summary.textContent = `You played ${roundStats.played} cards and passed ${roundStats.passed}.`;
+        const savedNote = document.createElement('p');
+        savedNote.textContent = 'Spoken answers are not recorded. Saved questions are stored on this device.';
+        const savedQuestions = document.createElement('button');
+        savedQuestions.type = 'button';
+        savedQuestions.className = 'btn-secondary';
+        savedQuestions.textContent = 'View saved questions';
+        savedQuestions.onclick = () => {
+            openDrawer('Favorites', '');
+            renderFavoritesDrawerContent(document.getElementById('drawerContent'));
+        };
         const again = document.createElement('button');
         again.type = 'button';
         again.className = 'btn-primary';
@@ -1713,13 +1724,13 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
                 drawNextCard();
                 showGameView();
             };
-            prompt.append(title, summary, again, samePack);
+            prompt.append(title, summary, savedNote, savedQuestions, again, samePack);
         } else if (isCuratedPack) {
             const covered = document.createElement('p');
             covered.textContent = "You've covered this pack. Start a new conversation to explore something fresh.";
-            prompt.append(title, summary, covered, again);
+            prompt.append(title, summary, savedNote, savedQuestions, covered, again);
         } else {
-            prompt.append(title, summary, again);
+            prompt.append(title, summary, savedNote, savedQuestions, again);
         }
         if (getFilteredCards().length && !getFilteredCards().some(card => !playedCardIds.has(card.id))) {
             const replay = document.createElement('button');
@@ -4217,10 +4228,6 @@ function renderPairManagement() {
             closeDrawer();
             openGuessMeSetup();
         });
-        if (currentRoomGameMode === 'compare-first') addChoice('Resume comparison game', 'Continue the current comparison', () => {
-            closeDrawer();
-            window.attachOpennessComparison();
-        });
         addChoice(currentRoomGameMode === 'compare-first' ? 'Start Curious Together' : 'Curious Together', 'Explore what you are each open to', () => {
             closeDrawer();
             window.openCompareFirstSetup();
@@ -4260,6 +4267,45 @@ function renderPairManagement() {
         pairManagementContainer.appendChild(startSection);
     }
     if (['host', 'partner'].includes(window.currentRoomRole)) {
+        if (currentRoomGameMode === 'conversation' && currentCard && !currentCard.compareFirstComplete) {
+            const resumeConversation = document.createElement('button');
+            resumeConversation.type = 'button';
+            resumeConversation.className = 'btn-secondary';
+            resumeConversation.textContent = 'Resume conversation';
+            resumeConversation.onclick = async () => {
+                resumeConversation.disabled = true;
+                try {
+                    if (!(await window.roomRef.child('activeCard').once('value')).exists()) {
+                        showToast('This conversation has ended. Choose a pack to start another.');
+                        return;
+                    }
+                    closeDrawer();
+                    showGameView();
+                } catch (error) {
+                    console.error('Could not resume the shared conversation:', error);
+                    showToast('Could not resume the conversation. Check your connection.');
+                } finally {
+                    resumeConversation.disabled = false;
+                }
+            };
+            pairManagementContainer.appendChild(resumeConversation);
+        }
+        if (currentRoomGameMode === 'compare-first') {
+            const resume = document.createElement('button');
+            resume.type = 'button';
+            resume.className = 'btn-secondary';
+            resume.textContent = 'Resume comparison game';
+            resume.onclick = () => {
+                closeDrawer();
+                window.attachOpennessComparison();
+            };
+            const progress = document.createElement('p');
+            progress.id = 'comparisonRoomStatus';
+            progress.className = 'pair-status';
+            progress.textContent = 'Checking comparison progress…';
+            pairManagementContainer.append(resume, progress);
+            window.refreshComparisonResume?.();
+        }
         const history = document.createElement('button');
         history.type = 'button';
         history.className = 'btn-secondary';
@@ -4269,6 +4315,15 @@ function renderPairManagement() {
             window.openComparisonHistory();
         };
         pairManagementContainer.appendChild(history);
+        const saved = document.createElement('button');
+        saved.type = 'button';
+        saved.className = 'btn-secondary';
+        saved.textContent = 'Saved conversations';
+        saved.onclick = () => {
+            closeDrawer();
+            window.openSavedConversations();
+        };
+        pairManagementContainer.appendChild(saved);
     }
 
     if (window.currentRoomRole !== 'host') return;
@@ -4865,6 +4920,7 @@ function connectToRoom(roomCode, role) {
     gameModeListener = snapshot => {
         currentRoomGameMode = snapshot.val();
         currentRoomGameModeLoaded = true;
+        window.refreshComparisonResume?.();
         renderPairManagement();
         if (currentRoomGameMode === 'compare-first') {
             detachGuessMeListener();
@@ -5527,6 +5583,13 @@ async function renderGuessMe(gm) {
                 ? `Game ended after ${Math.min(questionCount, (gm.currentIndex || 0) + (gm.submissionStatus?.resolved ? 1 : 0))} completed questions`
                 : `${gm.status === 'paused' ? 'Paused · ' : ''}Question ${((gm.currentIndex || 0) + 1)} of ${questionCount}`;
     header.append(h, p);
+    if (['playing', 'paused'].includes(gm.status) && questionCount > 0) {
+        const progress = document.createElement('progress');
+        progress.max = questionCount;
+        progress.value = Math.min(questionCount, (gm.currentIndex || 0) + (gm.submissionStatus?.resolved ? 1 : 0));
+        progress.setAttribute('aria-label', `${progress.value} of ${questionCount} questions revealed`);
+        header.appendChild(progress);
+    }
     view.appendChild(header);
     const isHost = window.currentRoomRole === 'host';
     if (['playing', 'paused'].includes(gm.status)) {
@@ -5709,19 +5772,14 @@ async function renderGuessMe(gm) {
         const partnerScore = gm.scores?.partner ?? 0;
         const total = hostScore + partnerScore;
         const played = Array.isArray(gm.questionIds) ? gm.questionIds.length : gm.length;
-        const pct = played ? total / played : 0;
-        let title = 'Still Discovering Each Other';
-        if (pct >= 0.91) title = 'Practically Mind Readers';
-        else if (pct >= 0.71) title = 'You Know Them Well';
-        else if (pct >= 0.51) title = 'Pretty in Sync';
-        else if (pct >= 0.31) title = 'Getting to Know Your Person';
-        t.textContent = title;
+        t.textContent = 'Your discoveries';
         const summary = document.createElement('p');
         const hostName = roomDisplayNames.host?.name || 'Player A';
         const partnerName = roomDisplayNames.partner?.name || 'Player B';
         summary.textContent = `Played ${played} questions. ${hostName}: ${hostScore} predictions correct · ${partnerName}: ${partnerScore} predictions correct.`;
         // Fetch per-question results for score history + hardest-to-predict categories.
         let ygmResults = [];
+        let historyError = '';
         try {
             const resultsSnapshot = await window.roomRef.child('guessMe/results').once('value');
             const resultsVal = resultsSnapshot.val() || {};
@@ -5730,34 +5788,47 @@ async function renderGuessMe(gm) {
                 .map(key => ({ index: Number(key), ...resultsVal[key] }));
         } catch (error) {
             console.error('Could not load You Get Me results:', error);
+            historyError = 'Could not load the question recap. Check your connection and reopen the results.';
         }
-        try { await ensureGuessMeQuestionBank(); } catch (e) { /* bank optional */ }
+        try {
+            await ensureGuessMeQuestionBank();
+        } catch (error) {
+            console.error('Could not load the You Get Me question bank:', error);
+            historyError = 'Could not load question text for the recap. Check your connection and reopen the results.';
+        }
         const ygmBank = Array.isArray(window.ygmQuestionBank) ? window.ygmQuestionBank : [];
         // Score history
         const historySection = document.createElement('section');
         historySection.className = 'categories-section';
         const historyTitle = document.createElement('h3');
-        historyTitle.textContent = 'Score history';
+        historyTitle.textContent = 'Review your answers';
         historySection.appendChild(historyTitle);
-        if (ygmResults.length === 0) {
+        if (historyError || ygmResults.length === 0) {
             const empty = document.createElement('p');
             empty.className = 'round-builder-intro';
-            empty.textContent = 'No per-question results were saved for this round.';
+            empty.textContent = historyError || 'No per-question results were saved for this round.';
             historySection.appendChild(empty);
         } else {
-            ygmResults.forEach((result, i) => {
-                const bankQuestion = ygmBank.find(q => q.id === result.questionId);
-                const prompt = bankQuestion?.question || result.questionId;
-                const answerText = Number.isInteger(result.answer) && bankQuestion?.options?.[result.answer]
-                    ? bankQuestion.options[result.answer] : (result.answer ?? '—');
-                const guessText = Number.isInteger(result.guess) && bankQuestion?.options?.[result.guess]
-                    ? bankQuestion.options[result.guess] : (result.guess ?? '—');
-                const item = document.createElement('p');
-                item.className = 'round-builder-intro';
-                item.style.margin = '4px 0';
-                item.textContent = `Q${i + 1} · ${result.category || 'unknown'} · ${result.correct ? '✅' : '❌'} — ${prompt} (chose “${answerText}”, predicted “${guessText}”)`;
-                historySection.appendChild(item);
-            });
+            for (const [correct, name] of [[true, 'Matched predictions'], [false, 'Different predictions']]) {
+                const matching = ygmResults.filter(result => result.correct === correct);
+                const group = document.createElement('details');
+                const heading = document.createElement('summary');
+                heading.textContent = `${name} (${matching.length})`;
+                group.appendChild(heading);
+                matching.forEach(result => {
+                    const bankQuestion = ygmBank.find(q => q.id === result.questionId);
+                    const prompt = bankQuestion?.question || result.questionId;
+                    const answerText = Number.isInteger(result.answer) && bankQuestion?.options?.[result.answer]
+                        ? bankQuestion.options[result.answer] : (result.answer ?? '—');
+                    const guessText = Number.isInteger(result.guess) && bankQuestion?.options?.[result.guess]
+                        ? bankQuestion.options[result.guess] : (result.guess ?? '—');
+                    const item = document.createElement('p');
+                    item.className = 'round-builder-intro';
+                    item.textContent = `Q${result.index + 1} · ${prompt} — chose “${answerText}”; predicted “${guessText}”`;
+                    group.appendChild(item);
+                });
+                historySection.appendChild(group);
+            }
         }
         content.append(label, t, summary, historySection);
         // Hardest to predict categories
@@ -5896,8 +5967,8 @@ async function renderGuessMe(gm) {
     const answererName = roomDisplayNames[hostIsAnswerer ? 'host' : 'partner']?.name || (hostIsAnswerer ? 'Player A' : 'Player B');
     const predictorName = roomDisplayNames[hostIsAnswerer ? 'partner' : 'host']?.name || (hostIsAnswerer ? 'Player B' : 'Player A');
     qp.textContent = ss.resolved ? 'Both choices are locked in. Here’s how they compare!'
-        : iAmAnswerer ? `Your turn to choose, ${answererName}.`
-            : 'Guess what your partner will say.';
+        : iAmAnswerer ? `You’re answering, ${answererName}.`
+            : 'You’re predicting your partner’s answer.';
     const qText = document.createElement('h2');
     qText.textContent = q ? (ss.resolved || iAmAnswerer ? q.prompt : 'Guess: ' + q.prompt) : 'Loading question…';
     qCard.append(qp, qText);
@@ -6011,11 +6082,11 @@ async function renderGuessMe(gm) {
             ? correct ? 'Nailed it! Take a moment to celebrate your match.' : 'Different picks, and something new to learn about each other.'
             : 'Waiting for both choices to load before continuing.';
         content.append(label, t, comparison, result);
-        if (revealReady && !correct) {
+        if (revealReady) {
             const followUp = document.createElement('p');
             followUp.className = 'guess-me-reveal-result';
             followUp.style.marginTop = '8px';
-            followUp.textContent = 'Talk about it: what made you land on different choices? Is there a version of this you’d both enjoy?';
+            followUp.textContent = correct ? 'Talk about it: what helped you predict that answer?' : 'Talk about it: what surprised you about the answer?';
             content.appendChild(followUp);
         }
         reveal.appendChild(content);

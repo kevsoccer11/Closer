@@ -21607,6 +21607,36 @@
       "contextType": "preference",
       "promptStyle": "question",
       "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-001",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 4,
+      "prompt": "Could a power dynamic have a place in ordinary, nonsexual moments for you, or would you prefer to keep it separate?",
+      "contextType": "preference",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-002",
+      "module": "explicit",
+      "category": "Kink Negotiation & Boundaries",
+      "intensity": 4,
+      "prompt": "Which of your boundaries or interests do you think I might have guessed wrong, if either of us wants to share?",
+      "contextType": "discovery",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-003",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 4,
+      "prompt": "Are there imagined character relationships that appeal to you as role-play, and what draws you to them?",
+      "contextType": "fantasy",
+      "promptStyle": "question",
+      "pillar": "afterhours"
     }
   ]
 }

@@ -23,7 +23,7 @@ const html = fs.readFileSync('index.html', 'utf8');
 check('Compare First question sets have unique openness prompts', () => {
     const sets = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
     const ids = new Set();
-    for (const [name, count] of [['relationship', 80], ['sexual', 140], ['sexual-v2', 140], ['experience', 100]]) {
+    for (const [name, count] of [['relationship', 80], ['sexual', 140], ['sexual-v2', 227], ['experience', 100]]) {
         const prompts = new Set();
         if (!Array.isArray(sets[name]) || sets[name].length !== count) throw new Error(`${name} must have ${count} questions`);
         for (const question of sets[name]) {
@@ -67,7 +67,7 @@ check('Room offers Curious Together and Never Have I Ever separately', () => {
     if (!logic.includes("'Curious Together', 'Explore what you are each open to'")
         || !logic.includes("addChoice('Never Have I Ever'")
         || !comparison.includes("element('h2', 'Curious Together')")
-        || !comparison.includes('`Curious Together: ${name}`')
+        || !comparison.includes('`Curious Together: ${selected.name}`')
         || !comparison.includes("'Never Have I Ever results'")) {
         throw new Error('comparison game names or setup are missing');
     }
@@ -142,6 +142,7 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
         append(...nodes) { this.children.push(...nodes); nodes.forEach(node => { node.parentNode = this; }); }
         replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
         setAttribute(name, value) { this[name] = value; }
+        addEventListener() {}
         querySelector() { return null; }
     }
     let sessionNumber = 0;
@@ -187,11 +188,17 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             nodes.drawerOverlay.classList.remove('hidden');
         }
         devices[0].context.window.openCompareFirstSetup(true);
-        const length = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'label').children[0];
+        const select = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'details').children[1].children[0];
+        select.value = 'random';
+        const length = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'label').children[1];
         length.value = round === 0 ? '3' : '5';
         const start = devices[0].nodes.compareFirstView.children.find(node => node.textContent === 'Start Never Have I Ever');
         await start.onclick();
         await flush();
+        const meta = values[`compareFirst/history/session-${round + 1}`];
+        if (meta?.type !== 'experience-v4' || meta.selection?.split(',').length !== Number(length.value)) {
+            throw new Error('New experience round did not save its timeframe and selection');
+        }
         const prompts = [];
         for (const { nodes } of devices) {
             if (!nodes.appDrawer.classList.contains('hidden') || !nodes.drawerOverlay.classList.contains('hidden')
@@ -200,6 +207,10 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
                 throw new Error(`comparison round ${round + 1} did not open on both devices`);
             }
             prompts.push(nodes.compareFirstView.children.find(node => node.tag === 'h3')?.textContent);
+            if (!nodes.compareFirstView.children.some(node => node.textContent?.includes('Before you and your current partner were together, had you ever'))
+                || !nodes.compareFirstView.children.some(node => node.textContent?.includes('Answer only about experiences before'))) {
+                throw new Error('New experience round did not show its timeframe');
+            }
         }
         if (!prompts[0] || prompts[0] !== prompts[1]) throw new Error('shared seeded selection differs between devices');
     }
@@ -244,6 +255,7 @@ check('Saved comparison history reopens and requires both deletion approvals', a
         append(...nodes) { this.children.push(...nodes); nodes.forEach(node => { node.parentNode = this; }); }
         replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
         setAttribute(name, value) { this[name] = value; }
+        addEventListener() {}
         querySelector() { return null; }
     }
     const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -252,8 +264,11 @@ check('Saved comparison history reopens and requires both deletion approvals', a
         const context = vm.createContext({
             window: { roomRef: ref(''), currentRoomRole: role, firebase: { auth: () => ({ currentUser: { uid: role } }) } },
             document: { body: new Node('body'), getElementById: id => id === 'compareFirstView' ? view : null,
-                querySelector: () => null, createElement: tag => new Node(tag) },
+                querySelector: () => null, createElement: tag => new Node(tag), createTextNode: text => ({ textContent: text }) },
             isSeatedRoomMember: () => true, fetch: async () => ({ ok: true, json: async () => bank }),
+            partnerConnected: true, currentRoomGameMode: 'compare-first',
+            firebase: { database: { ServerValue: { TIMESTAMP: 1700000000000 } } },
+            confirmRoomSwitch: async () => true, createCardRoundId: () => 'new-round',
             readStoredValue: (key, fallback) => fallback, localStorage: { setItem() {}, removeItem() {} },
             confirm: () => true, setTimeout, clearTimeout, console, showToast() {}, showHomeView() {}
         });
@@ -273,13 +288,267 @@ check('Saved comparison history reopens and requires both deletion approvals', a
         || !devices[0].view.children.some(node => node.tag === 'details' && node.children.some(child => child.textContent?.includes('You: Yes (Fantasy); partner: Yes')))) {
         throw new Error('Saved answers were not restored with their fantasy marker');
     }
-    await click(devices[0].view, 'Back to history');
+    const resultGroup = devices[0].view.children.find(node => node.tag === 'details' && node.children.some(child => child.textContent?.includes('You: Yes (Fantasy); partner: Yes')));
+    await click(resultGroup, 'Save for a conversation');
+    await devices[1].context.window.openSavedConversations();
+    if (!card(devices[1])?.children.some(node => node.textContent?.includes('Saved by your partner'))) throw new Error('Partner could not see saved question');
+    await click(card(devices[1]), 'Remove from list');
+    if (Object.keys(data.compareFirst.sessions.saved.savedQuestions).length) throw new Error('Partner could not remove saved question');
+    await devices[0].context.window.openComparisonHistory();
+    await click(card(devices[0]), 'Review answers');
+    await flush();
+    await click(devices[0].view.children.find(node => node.tag === 'details' && node.children.some(child => child.textContent?.includes('You: Yes (Fantasy); partner: Yes'))), 'Save for a conversation');
+    devices[0].context.window.openCompareFirstSetup();
+    const choices = devices[0].view.children.find(node => node.tag === 'fieldset');
+    const lifeRadio = choices.children[1].children[0];
+    const sexRadio = choices.children[2].children[0];
+    if (!lifeRadio.checked || sexRadio.checked) throw new Error('Life Together is not the default set');
+    const selects = devices[0].view.children.filter(node => node.tag === 'label');
+    const sexualLength = selects[0].children[1];
+    const sexualMode = devices[0].view.children.find(node => node.tag === 'details').children[1].children[0];
+    sexRadio.checked = true;
+    await sexRadio.onchange();
+    if (sexualLength.max !== '140' || sexualLength.value !== '20') throw new Error('Bold & Intimate length was not updated');
+    sexualLength.value = '120';
+    lifeRadio.checked = true;
+    await lifeRadio.onchange();
+    if (sexualLength.max !== '80' || sexualLength.value !== '80') throw new Error('Life Together length was not capped');
+    sexRadio.checked = true;
+    await sexRadio.onchange();
+    sexualLength.value = '2';
+    sexualMode.value = 'fresh';
+    await sexualMode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('224 questions available'))) throw new Error('Fresh question count is wrong');
+    await click(devices[0].view, 'Start Bold & Intimate');
+    const fresh = data.compareFirst.history['new-round'];
+    if (fresh.type !== 'sexual-v5' || fresh.selection.split(',').length !== 2) throw new Error('Fresh selection was not saved');
+    const selected = fresh.selection.split(',');
+    const originalSeeded = (() => {
+        const questions = bank['sexual-v2'].slice(0, 140);
+        let state = 123;
+        for (let i = questions.length - 1; i > 0; i--) {
+            state = (state * 48271) % 2147483647;
+            const j = state % (i + 1);
+            [questions[i], questions[j]] = [questions[j], questions[i]];
+        }
+        return questions.slice(0, 3).map(question => question.id);
+    })();
+    if (!resultGroup.children.some(node => node.textContent?.includes(bank['sexual-v2'].find(question => question.id === originalSeeded[0]).prompt))) {
+        throw new Error('Legacy seeded round no longer restores its original question order');
+    }
+    if (selected.some(id => originalSeeded.includes(id))) throw new Error('Fresh selection repeated a previous question');
+    delete data.compareFirst.history['new-round'];
+    delete data.compareFirst.sessions['new-round'];
+    devices[0].context.window.openCompareFirstSetup();
+    const newChoices = devices[0].view.children.find(node => node.tag === 'fieldset');
+    const newRadio = newChoices.children[2].children[0];
+    newRadio.checked = true;
+    await newRadio.onchange();
+    const inputs = devices[0].view.children.filter(node => node.tag === 'label');
+    const length = inputs[0].children[1];
+    const mode = devices[0].view.children.find(node => node.tag === 'details').children[1].children[0];
+    length.value = '4';
+    mode.value = 'revisit';
+    await mode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('3 questions available'))) throw new Error('Revisit count is wrong');
+    await click(devices[0].view, 'Start Bold & Intimate');
+    if (data.compareFirst.sessions['new-round']) throw new Error('Oversized revisit round was created');
+    length.value = '3';
+    await click(devices[0].view, 'Start Bold & Intimate');
+    if (data.compareFirst.history['new-round'].selection.split(',').some(id => !originalSeeded.includes(id))) throw new Error('Revisit selected an unseen question');
+    devices.forEach(device => device.context.window.attachOpennessComparison());
+    await flush();
+    const prompts = devices.map(device => device.view.children.find(node => node.tag === 'h3')?.textContent);
+    if (!prompts[0] || prompts[0] !== prompts[1]) throw new Error('Filtered question order differs between devices');
+    devices.forEach(device => device.context.window.detachOpennessComparison());
+    data.compareFirst.history['new-round'].selection = bank['sexual-v2'].slice(140, 198).map(question => question.id).join(',');
+    data.compareFirst.history['new-round'].length = 58;
+    data.compareFirst.sessions['new-round'].answers = { host: 'OM'.repeat(29), partner: 'MO'.repeat(29) };
+    devices.forEach(device => device.context.window.attachOpennessComparison());
+    await flush();
+    const newRoles = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === 'Complementary roles (29)');
+    if (!newRoles || Array.from({ length: 29 }, (_, i) => 140 + i * 2).some(index => !newRoles.children.some(node =>
+        node.textContent.includes(bank['sexual-v2'][index].prompt) && node.textContent.includes(bank['sexual-v2'][index + 1].prompt)))) {
+        throw new Error('New directional prompts were not compared as complementary roles');
+    }
+    devices.forEach(device => device.context.window.detachOpennessComparison());
+    data.compareFirst.history['new-round'].selection = bank['sexual-v2'].slice(198, 206).map(question => question.id).join(',');
+    data.compareFirst.history['new-round'].length = 8;
+    data.compareFirst.sessions['new-round'].answers = { host: 'O'.repeat(8), partner: 'O'.repeat(8) };
+    devices.forEach(device => device.context.window.attachOpennessComparison());
+    await flush();
+    const bodyGroups = devices[0].view.children.filter(node => node.tag === 'details');
+    const sameRole = bodyGroups.find(node => node.children[0].textContent === 'Same role yes (4)');
+    const shared = bodyGroups.find(node => node.children[0].textContent === 'Matching yes (4)');
+    const bodyRoles = bodyGroups.find(node => node.children[0].textContent === 'Complementary roles (4)');
+    if (!sameRole || !shared || !bodyRoles
+        || [199, 201].some(index => !bodyRoles.children.some(node =>
+            node.textContent.includes(bank['sexual-v2'][index].prompt) && node.textContent.includes(bank['sexual-v2'][index + 1].prompt)))) {
+        throw new Error('Body-boundary results did not distinguish shared interests and complementary roles');
+    }
+    devices.forEach(device => device.context.window.detachOpennessComparison());
+    data.compareFirst.history['new-round'].selection = bank['sexual-v2'].slice(206).map(question => question.id).join(',');
+    data.compareFirst.history['new-round'].length = 21;
+    data.compareFirst.sessions['new-round'].answers = { host: 'OM'.repeat(9) + 'OOO', partner: 'MO'.repeat(9) + 'OOO' };
+    devices.forEach(device => device.context.window.attachOpennessComparison());
+    await flush();
+    const scenarioRoles = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === 'Complementary roles (9)');
+    const scenarioShared = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === 'Matching yes (3)');
+    if (!scenarioRoles || !scenarioShared || [206, 208, 210, 212, 214, 216, 218, 220, 222].some(index => !scenarioRoles.children.some(node =>
+        node.textContent.includes(bank['sexual-v2'][index].prompt) && node.textContent.includes(bank['sexual-v2'][index + 1].prompt)))) {
+        throw new Error('Scenario prompts did not produce complementary roles');
+    }
+    delete data.compareFirst.history['new-round'];
+    delete data.compareFirst.sessions['new-round'];
+    devices[0].context.Math = Object.create(Math);
+    devices[0].context.Math.random = () => 0;
+    devices[0].context.window.openCompareFirstSetup();
+    const randomChoices = devices[0].view.children.find(node => node.tag === 'fieldset');
+    const randomRadio = randomChoices.children[2].children[0];
+    randomRadio.checked = true;
+    await randomRadio.onchange();
+    const randomLength = devices[0].view.children.find(node => node.tag === 'label').children[1];
+    const randomMode = devices[0].view.children.find(node => node.tag === 'details').children[1].children[0];
+    randomLength.value = '140';
+    randomMode.value = 'random';
+    await randomMode.onchange();
+    await click(devices[0].view, 'Start Bold & Intimate');
+    const randomRound = data.compareFirst.history['new-round'];
+    const randomIds = randomRound.selection?.split(',') || [];
+    if (randomRound.type !== 'sexual-v5' || randomIds.length !== 140
+        || !randomIds.some(id => Number(id.split('-').at(-1)) > 140)) {
+        throw new Error('Random Bold & Intimate rounds must save selections from the expanded bank');
+    }
+    delete data.compareFirst.history['new-round'];
+    delete data.compareFirst.sessions['new-round'];
+    await devices[0].context.window.openSavedConversations();
+    if (!card(devices[0])) throw new Error('Saved conversation disappeared after starting a round');
+    await devices[0].context.window.openComparisonHistory();
     await click(card(devices[0]), 'Request deletion');
     if (!data.compareFirst.sessions.saved || !data.compareFirst.sessions.saved.deleteVotes.host) throw new Error('First vote deleted the result');
     await devices[1].context.window.openComparisonHistory();
     await click(card(devices[1]), 'Approve deletion');
     if (data.compareFirst.sessions.saved || data.compareFirst.history.saved) throw new Error('Mutual deletion did not remove the result and index');
+    data.compareFirst.history = {
+        old: { type: 'experience-v3', length: 1, seed: 1, selection: 'experience-001', createdAt: 1700000000000 },
+        prior: { type: 'experience-v4', length: 1, seed: 1, selection: 'experience-002', createdAt: 1700000000001 }
+    };
+    data.compareFirst.sessions = {
+        old: { type: 'experience-v3', answers: { host: 'H', partner: 'N' } },
+        prior: { type: 'experience-v4', answers: { host: 'H', partner: 'N' } }
+    };
+    devices[0].context.window.openCompareFirstSetup(true);
+    await flush();
+    const experienceMode = devices[0].view.children.find(node => node.tag === 'details').children[1].children[0];
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('99 questions available')
+        && node.textContent.includes('different timeframe'))) throw new Error('Fresh questions incorrectly include legacy experience history');
+    experienceMode.value = 'revisit';
+    await experienceMode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Revisit includes legacy experience history');
+    await devices[0].context.window.openComparisonHistory();
+    await click(card(devices[0]), 'Review answers');
+    await flush();
+    const priorResult = devices[0].view.children.find(node => node.tag === 'details'
+        && node.children.some(child => child.textContent?.includes('Before you and your current partner were together, had you ever')));
+    if (!priorResult) throw new Error('New experience results lost their timeframe');
+    await click(priorResult, 'Save for a conversation');
+    await devices[0].context.window.openSavedConversations();
+    if (!card(devices[0])?.children.some(node => node.textContent?.includes('Before you and your current partner were together, had you ever'))) {
+        throw new Error('Saved experience question lost its timeframe');
+    }
+    await devices[0].context.window.openComparisonHistory();
+    const oldCard = devices[0].view.children.filter(node => node.tag === 'section')[1];
+    await click(oldCard, 'Review answers');
+    await flush();
+    if (!devices[0].view.children.some(node => node.tag === 'details'
+        && node.children.some(child => child.textContent?.includes('Have you ever had a one-night stand?')))
+        || devices[0].view.children.some(node => node.tag === 'details'
+            && node.children.some(child => child.textContent?.includes('Before you and your current partner were together')))) {
+        throw new Error('Legacy experience result was reinterpreted');
+    }
+    devices[0].context.window.openCompareFirstSetup();
+    await click(devices[0].view, 'Create a custom prompt round');
+    const customInput = devices[0].view.children.find(node => node.tag === 'label').children[0];
+    customInput.value = 'First custom prompt\nSecond custom prompt';
+    await click(devices[0].view, 'Start custom round');
+    const custom = data.compareFirst.history['new-round'];
+    if (custom.type !== 'custom-v1' || custom.length !== 2 || custom.prompts !== customInput.value) {
+        throw new Error('Custom round did not save its prompts');
+    }
+    devices.forEach(device => device.context.window.attachOpennessComparison());
+    await flush();
+    if (devices.some(device => !device.view.children.some(node => node.tag === 'h3' && node.textContent === 'First custom prompt'))) {
+        throw new Error('Custom prompt differs across partners');
+    }
+    const fantasy = devices[0].view.children.find(node => node.className === 'comparison-fantasy').children[0];
+    fantasy.checked = true;
+    fantasy.onchange();
+    await click(devices[0].view, 'Yes');
+    await click(devices[0].view, 'Maybe');
+    await click(devices[0].view, 'Submit answers');
+    if (devices[0].view.children.some(node => node.textContent === 'Curious Together results')) {
+        throw new Error('Custom results were revealed before both partners answered');
+    }
+    await click(devices[1].view, 'Yes');
+    await click(devices[1].view, 'Not for me');
+    await click(devices[1].view, 'Submit answers');
+    if (data.compareFirst.sessions['new-round'].answers.host !== 'oM'
+        || data.compareFirst.sessions['new-round'].answers.partner !== 'ON') {
+        throw new Error('Custom answers or fantasy marker were not submitted');
+    }
+    devices.forEach(device => device.context.window.attachOpennessComparison());
+    await flush();
+    const customResult = devices[0].view.children.find(node => node.tag === 'details'
+        && node.children.some(child => child.textContent?.includes('First custom prompt') && child.textContent.includes('Yes (Fantasy)')));
+    if (!customResult) throw new Error('Custom answers or fantasy marker were not restored');
+    await click(customResult, 'Save for a conversation');
+    await devices[1].context.window.openSavedConversations();
+    if (!devices[1].view.children.some(node => node.tag === 'section'
+        && node.children.some(child => child.textContent === 'First custom prompt'))) {
+        throw new Error('Partner could not view the saved custom prompt');
+    }
+    await devices[0].context.window.openComparisonHistory();
+    if (!devices[0].view.children.some(node => node.tag === 'section'
+        && node.children.some(child => child.textContent === 'Curious Together · Custom prompts'))) {
+        throw new Error('Custom round was not retained in history');
+    }
     devices.forEach(({ context }) => context.window.detachOpennessComparison());
+});
+check('Comparison resume shows private progress and confirmed partner submission', async () => {
+    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const values = {
+        'compareFirst/current': 'round',
+        'compareFirst/sessions/round/type': 'experience-v4',
+        'compareFirst/history/round': { type: 'experience-v4', length: 3, seed: 1, selection: 'experience-001,experience-002,experience-003' },
+        'members/partner': 'partner',
+        'compareFirst/sessions/round/answers/host': null,
+        'compareFirst/sessions/round/submitted': { partner: true }
+    };
+    const classes = new Set(['hidden']);
+    const nodes = {
+        comparisonResumeCard: { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } },
+        comparisonResumeTitle: {}, comparisonResumeStatus: {}, comparisonRoomStatus: {}
+    };
+    const room = { child: path => ({ once: async () => ({ val: () => values[path] ?? null, exists: () => values[path] != null }) }) };
+    const context = vm.createContext({
+        window: { roomRef: room, currentRoomRole: 'host', firebase: { auth: () => ({ currentUser: { uid: 'host' } }) } },
+        document: { getElementById: id => nodes[id] || null },
+        currentRoomGameMode: 'compare-first', isSeatedRoomMember: () => true,
+        fetch: async () => ({ ok: true, json: async () => bank }),
+        readStoredValue: () => 'HN', console, showToast: message => { throw new Error(message); }
+    });
+    vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
+    await context.window.refreshComparisonResume();
+    if (classes.has('hidden') || nodes.comparisonResumeStatus.textContent !== 'You: 2 of 3 · Partner: Submitted') {
+        throw new Error('Resume did not show draft and partner submission');
+    }
+    values['compareFirst/sessions/round/submitted'] = {};
+    await context.window.refreshComparisonResume();
+    if (!nodes.comparisonRoomStatus.textContent.includes('Partner: Not yet confirmed')) throw new Error('Unconfirmed partner status was misrepresented');
+    values['compareFirst/sessions/round/answers/host'] = 'HNP';
+    values['compareFirst/sessions/round/submitted'] = { partner: true };
+    await context.window.refreshComparisonResume();
+    if (!classes.has('hidden')) throw new Error('Completed game offered as incomplete');
 });
 check('Compare First completes each set and compares the final answer', async () => {
     const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
@@ -345,7 +614,7 @@ check('Compare First completes each set and compares the final answer', async ()
         vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
         context.window.attachOpennessComparison();
         await flush();
-        const heading = type === 'experience' ? 'Never Have I Ever' : `Curious Together · ${type === 'relationship' ? 'Non-sexual' : 'Sexual'}`;
+        const heading = type === 'experience' ? 'Never Have I Ever' : `Curious Together · ${type === 'relationship' ? 'Life Together' : 'Bold & Intimate'}`;
         if (!view.children.some(node => node.tag === 'h2' && node.textContent === heading)) throw new Error(`${type}: incorrect game title`);
         for (let i = 0; i < count; i++) {
             if (!view.children.some(node => node.textContent && node.textContent.startsWith(`Question ${i + 1} of ${count}`))) {
