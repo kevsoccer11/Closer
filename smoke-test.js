@@ -23,7 +23,7 @@ const html = fs.readFileSync('index.html', 'utf8');
 check('Compare First question sets have unique openness prompts', () => {
     const sets = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
     const ids = new Set();
-    for (const [name, count] of [['relationship', 80], ['sexual', 140], ['sexual-v2', 227], ['experience', 100]]) {
+    for (const [name, count] of [['relationship', 80], ['sexual', 140], ['sexual-v2', 227], ['experience', 100], ['experience-lighthearted', 30], ['experience-original', 275], ['experience-added', 222]]) {
         const prompts = new Set();
         if (!Array.isArray(sets[name]) || sets[name].length !== count) throw new Error(`${name} must have ${count} questions`);
         for (const question of sets[name]) {
@@ -44,6 +44,21 @@ check('Compare First question sets have unique openness prompts', () => {
             ids.add(question.id);
             prompts.add(prompt);
         }
+    }
+});
+check('New Never Have I Ever categories contain 25 distinct original prompts each', () => {
+    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const categories = ['romance', 'embarrassing', 'travel', 'food', 'firsts', 'relationships', 'silly', 'spicy', 'social', 'deep', 'domestic'];
+    const original = bank['experience-original'];
+    for (const category of categories) {
+        if (original.filter(question => question.category === category).length !== 25) throw new Error(`${category} must have 25 prompts`);
+    }
+    if (original.some(question => !categories.includes(question.category))) throw new Error('Unknown category');
+    const prompts = [...bank.experience, ...bank['experience-lighthearted'], ...original, ...bank['experience-added']].map(question => question.prompt.trim().toLowerCase());
+    if (new Set(prompts).size !== prompts.length) throw new Error('Duplicate experience prompt');
+    const expected = { sexual: 5, spicy: 2, relationships: 1, embarrassing: 2 };
+    for (const [category, count] of Object.entries(expected)) {
+        if (bank['experience-added'].slice(0, 10).filter(question => question.category === category).length !== count) throw new Error(`Wrong added count for ${category}`);
     }
 });
 check('Compare First distinguishes shared boundaries from opportunities', () => {
@@ -182,22 +197,56 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
         return { context, nodes };
     });
     const flush = () => new Promise(resolve => setImmediate(resolve));
-    for (let round = 0; round < 2; round++) {
+    for (let round = 0; round < 3; round++) {
         for (const { nodes } of devices) {
             nodes.appDrawer.classList.remove('hidden');
             nodes.drawerOverlay.classList.remove('hidden');
         }
         devices[0].context.window.openCompareFirstSetup(true);
+        const categoryLabels = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'fieldset').children.slice(1);
+        const categoryInputs = categoryLabels.map(label => label.children[0]);
+        if (categoryInputs[0].checked || !categoryInputs[1].checked
+            || categoryInputs.slice(2).some(input => input.checked)
+            || categoryLabels[9].children[1].textContent !== 'Flirting & Attraction') {
+            throw new Error('Default categories or flirting label are incorrect');
+        }
+        if (round !== 1) {
+            categoryInputs[1].checked = false;
+            categoryInputs[round === 0 ? 0 : 2].checked = true;
+            if (round === 2) categoryInputs[5].checked = true;
+            await categoryInputs[round === 0 ? 0 : 2].onchange();
+        }
         const select = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'details').children[1].children[0];
         select.value = 'random';
-        const length = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'label').children[1];
-        length.value = round === 0 ? '3' : '5';
+        await select.onchange();
+        const available = round === 0 ? 105 : round === 1 ? 31 : 60;
+        if (!devices[0].nodes.compareFirstView.children.some(node => node.textContent?.startsWith(`${available} questions available`))) {
+            throw new Error('Random selection did not reflect the selected category');
+        }
+        const length = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'label' && node.children.length === 2).children[1];
+        length.value = round === 0 ? '3' : round === 1 ? '31' : '60';
         const start = devices[0].nodes.compareFirstView.children.find(node => node.textContent === 'Start Never Have I Ever');
         await start.onclick();
         await flush();
         const meta = values[`compareFirst/history/session-${round + 1}`];
         if (meta?.type !== 'experience-v4' || meta.selection?.split(',').length !== Number(length.value)) {
             throw new Error('New experience round did not save its timeframe and selection');
+        }
+        const ids = meta.selection.split(',');
+        if (round < 2) {
+            const allowed = round === 0
+                ? [...bank.experience, ...bank['experience-added'].filter(question => question.category === 'sexual')]
+                : [...bank['experience-lighthearted'], ...bank['experience-added'].filter(question => question.category === 'lighthearted')];
+            if (ids.some(id => !allowed.some(question => question.id === id))) throw new Error('Round included questions from the wrong category');
+        }
+        if (round === 2) {
+            const chosen = ids.map(id => [...bank['experience-original'], ...bank['experience-added']].find(question => question.id === id));
+            if (chosen.some(question => !question || !['romance', 'food'].includes(question.category))
+                || chosen.filter(question => question.category === 'romance').length !== 27
+                || chosen.filter(question => question.category === 'food').length !== 33
+                || !chosen.some(question => question.id === 'experience-added-105')) {
+                throw new Error('Mixed round did not include both selected categories');
+            }
         }
         const prompts = [];
         for (const { nodes } of devices) {
@@ -440,11 +489,95 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     devices[0].context.window.openCompareFirstSetup(true);
     await flush();
     const experienceMode = devices[0].view.children.find(node => node.tag === 'details').children[1].children[0];
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('99 questions available')
+    const categoryInputs = devices[0].view.children.find(node => node.tag === 'fieldset').children.slice(1).map(label => label.children[0]);
+    categoryInputs[1].checked = false;
+    categoryInputs[0].checked = true;
+    await categoryInputs[0].onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('104 questions available')
         && node.textContent.includes('different timeframe'))) throw new Error('Fresh questions incorrectly include legacy experience history');
     experienceMode.value = 'revisit';
     await experienceMode.onchange();
     if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Revisit includes legacy experience history');
+    categoryInputs[0].checked = false;
+    categoryInputs[1].checked = true;
+    await categoryInputs[1].onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('0 questions available'))) throw new Error('Revisit did not filter by category');
+    experienceMode.value = 'fresh';
+    await experienceMode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('31 questions available'))) throw new Error('Fresh lighthearted count is wrong');
+    data.compareFirst.history.light = { type: 'experience-v4', length: 1, seed: 1, selection: 'experience-lighthearted-001', createdAt: 1700000000002 };
+    data.compareFirst.sessions.light = { type: 'experience-v4', answers: { host: 'H', partner: 'N' } };
+    await experienceMode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('30 questions available'))) throw new Error('Played lighthearted prompt remained fresh');
+    experienceMode.value = 'revisit';
+    await experienceMode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Played lighthearted prompt cannot be revisited');
+    data.compareFirst.history.original = { type: 'experience-v4', length: 1, seed: 1, selection: 'experience-original-001', createdAt: 1700000000003 };
+    data.compareFirst.sessions.original = { type: 'experience-v4', answers: { host: 'H', partner: 'N' } };
+    categoryInputs[1].checked = false;
+    categoryInputs[2].checked = true;
+    await categoryInputs[2].onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Played original prompt cannot be revisited');
+    experienceMode.value = 'fresh';
+    await experienceMode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('26 questions available'))) throw new Error('Played original prompt remained fresh');
+    categoryInputs[0].checked = true;
+    categoryInputs[1].checked = true;
+    await categoryInputs[2].onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('160 questions available'))) throw new Error('Combined category count is wrong');
+    categoryInputs.forEach(input => { input.checked = false; });
+    await categoryInputs[0].onchange();
+    if (!devices[0].view.children.some(node => node.textContent === 'Choose at least one question category.')
+        || !devices[0].view.children.find(node => node.textContent === 'Start Never Have I Ever').disabled) {
+        throw new Error('Empty category selection must prevent starting');
+    }
+    data.compareFirst.history.added = { type: 'experience-v4', length: 1, seed: 1, selection: 'experience-added-001', createdAt: 1700000000004 };
+    data.compareFirst.sessions.added = { type: 'experience-v4', answers: { host: 'H', partner: 'N' } };
+    categoryInputs[9].checked = true;
+    await categoryInputs[9].onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('35 questions available'))) throw new Error('Added question was not excluded from fresh category');
+    experienceMode.value = 'revisit';
+    await experienceMode.onchange();
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Added question cannot be revisited');
+    await devices[0].context.window.openComparisonHistory();
+    await click(card(devices[0]), 'Review answers');
+    await flush();
+    const addedResult = devices[0].view.children.find(node => node.tag === 'details'
+        && node.children.some(child => child.textContent?.includes('had a crush on a boss')));
+    if (!addedResult) throw new Error('Added question history did not reopen');
+    await click(addedResult, 'Save for a conversation');
+    await devices[0].context.window.openSavedConversations();
+    if (!card(devices[0])?.children.some(node => node.textContent?.includes('had a crush on a boss'))) {
+        throw new Error('Added question was not saved');
+    }
+    delete data.compareFirst.history.added;
+    delete data.compareFirst.sessions.added;
+    await devices[0].context.window.openComparisonHistory();
+    await click(card(devices[0]), 'Review answers');
+    await flush();
+    const originalResult = devices[0].view.children.find(node => node.tag === 'details'
+        && node.children.some(child => child.textContent?.includes('learned a recipe specifically')));
+    if (!originalResult) throw new Error('Original category history did not reopen');
+    await click(originalResult, 'Save for a conversation');
+    await devices[0].context.window.openSavedConversations();
+    if (!card(devices[0])?.children.some(node => node.textContent?.includes('learned a recipe specifically'))) {
+        throw new Error('Original category question was not saved');
+    }
+    delete data.compareFirst.history.original;
+    delete data.compareFirst.sessions.original;
+    await devices[0].context.window.openComparisonHistory();
+    await click(card(devices[0]), 'Review answers');
+    await flush();
+    const lightResult = devices[0].view.children.find(node => node.tag === 'details'
+        && node.children.some(child => child.textContent?.includes('fallen backward off your chair')));
+    if (!lightResult) throw new Error('Lighthearted history did not reopen');
+    await click(lightResult, 'Save for a conversation');
+    await devices[0].context.window.openSavedConversations();
+    if (!card(devices[0])?.children.some(node => node.textContent?.includes('fallen backward off your chair'))) {
+        throw new Error('Lighthearted question was not saved');
+    }
+    delete data.compareFirst.history.light;
+    delete data.compareFirst.sessions.light;
     await devices[0].context.window.openComparisonHistory();
     await click(card(devices[0]), 'Review answers');
     await flush();

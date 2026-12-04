@@ -1,4 +1,4 @@
-const CACHE_NAME = 'closer-pwa-v512';
+const CACHE_NAME = 'closer-pwa-v518';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -8,7 +8,7 @@ const ASSETS_TO_CACHE = [
     './css/styles.css?v=501',
     './js/app-state.js',
     './js/app-logic.js?v=501',
-    './js/compare-first.js?v=512',
+    './js/compare-first.js?v=518',
     './js/app.js',
     './img/pack-first-impressions.webp',
     './img/pack-passport-to-us.webp',
@@ -18,7 +18,7 @@ const ASSETS_TO_CACHE = [
     './img/closer-logo-dark.png',
     './js/firebase-config.js',
     './YGM-question-bank.json',
-    './compare-first-questions.json?v=512'
+    './compare-first-questions.json?v=518'
 ];
 self.addEventListener('install', (event) => {
     event.waitUntil(

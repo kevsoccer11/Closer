@@ -1,7 +1,16 @@
 (() => {
     const labels = { O: 'Yes', M: 'Maybe', N: 'Not for me' };
     const experienceLabels = { H: 'I have', N: 'I haven’t', P: 'Prefer not to say' };
-    const questionCounts = { relationship: 80, sexual: 140, 'sexual-v2': 227, experience: 100 };
+    const questionCounts = { relationship: 80, sexual: 140, 'sexual-v2': 227, experience: 100, 'experience-lighthearted': 30, 'experience-original': 275, 'experience-added': 222 };
+    const experienceCategories = [
+        ['sexual', 'Sexual experiences'], ['lighthearted', 'Lighthearted'],
+        ['romance', 'Romance'], ['embarrassing', 'Embarrassing Confessions'],
+        ['travel', 'Travel & Adventure'], ['food', 'Food & Drink'],
+        ['firsts', 'Firsts & Milestones'], ['relationships', 'Relationship Realities'],
+        ['silly', 'Silly & Absurd'], ['spicy', 'Flirting & Attraction'],
+        ['social', 'Social Media & Modern Life'], ['deep', 'Deep & Surprising'],
+        ['domestic', 'Domestic Life & Habits']
+    ];
     const legacySexualCount = 140;
     let room = null;
     let currentListener = null;
@@ -52,7 +61,7 @@
 
     async function loadBank() {
         if (bank) return bank;
-        const response = await fetch('compare-first-questions.json?v=512', { cache: 'no-store' });
+        const response = await fetch('compare-first-questions.json?v=518', { cache: 'no-store' });
         if (!response.ok) throw new Error(`Question bank returned ${response.status}`);
         const data = await response.json();
         for (const type of Object.keys(questionCounts)) {
@@ -60,6 +69,16 @@
                 || data[type].some(question => typeof question.id !== 'string' || typeof question.prompt !== 'string')) {
                 throw new Error(`Invalid ${type} question set`);
             }
+        }
+        const originalCategories = experienceCategories.slice(2).map(([id]) => id);
+        const original = data['experience-original'];
+        const added = data['experience-added'];
+        const experiences = [...data.experience, ...data['experience-lighthearted'], ...original, ...added];
+        if (originalCategories.some(category => original.filter(question => question.category === category).length !== 25)
+            || original.some(question => !originalCategories.includes(question.category))
+            || added.some(question => !experienceCategories.some(([id]) => id === question.category))
+            || new Set(experiences.map(question => question.id)).size !== experiences.length) {
+            throw new Error('Invalid Never Have I Ever categories or question IDs');
         }
         bank = data;
         return bank;
@@ -220,6 +239,7 @@
 
     function questionsForType(data, type) {
         const questions = data[bankTypeFor(type)];
+        if (type === 'experience-v4') return [...questions, ...data['experience-lighthearted'], ...data['experience-original'], ...data['experience-added']];
         return questions && ['sexual-v2', 'sexual-v3', 'sexual-v4'].includes(type)
             ? questions.slice(0, legacySexualCount) : questions;
     }
@@ -738,10 +758,17 @@
         }
     };
 
-    async function questionPool(type, mode) {
+    async function questionPool(type, mode, categories = null) {
         if (!['random', 'fresh', 'revisit'].includes(mode)) throw new Error('Choose a valid question selection.');
+        if (categories !== null && (!Array.isArray(categories) || categories.some(category => !experienceCategories.some(([id]) => id === category)))) {
+            throw new Error('Choose a valid question category.');
+        }
         const data = await loadBank();
-        const questions = data[bankTypeFor(type)];
+        const questions = (type === 'experience-v4' ? questionsForType(data, type) : data[bankTypeFor(type)]).filter(question => {
+            if (categories === null) return true;
+            const category = question.category || (question.id.startsWith('experience-lighthearted-') ? 'lighthearted' : 'sexual');
+            return categories.includes(category);
+        });
         if (mode === 'random') return questions;
         const uid = window.firebase.auth().currentUser.uid;
         const otherRole = window.currentRoomRole === 'host' ? 'partner' : 'host';
@@ -758,7 +785,7 @@
         return questions.filter(question => mode === 'fresh' ? !seen.has(question.id) : seen.has(question.id));
     }
 
-    async function startSession(type, title, start, lengthInput, modeInput) {
+    async function startSession(type, title, start, lengthInput, modeInput, getCategories = () => null) {
         if (start.starting) return;
         start.starting = true;
         start.disabled = true;
@@ -767,13 +794,16 @@
             const mode = modeInput.value;
             const max = type === 'sexual-v4' ? 140 : type === 'relationship-v2' ? 80 : 100;
             if (!Number.isInteger(count) || count < 1 || count > max) throw new Error(`Choose a whole number from 1 to ${max}.`);
-            let pool = await questionPool(type, mode);
-            if (count > pool.length) throw new Error(`Only ${pool.length} ${mode === 'fresh' ? 'fresh' : 'previously played'} questions are available. Choose a shorter round or another selection.`);
+            const categories = getCategories();
+            if (categories && !categories.length) throw new Error('Choose at least one question category.');
+            let pool = await questionPool(type, mode, categories);
+            const availabilityError = () => `Only ${pool.length} ${mode === 'fresh' ? 'fresh ' : mode === 'revisit' ? 'previously played ' : ''}questions are available. Choose a shorter round or another selection.`;
+            if (count > pool.length) throw new Error(availabilityError());
             if (!(await confirmRoomSwitch(title))) {
                 return;
             }
-            pool = await questionPool(type, mode);
-            if (count > pool.length) throw new Error(`Only ${pool.length} ${mode === 'fresh' ? 'fresh' : 'previously played'} questions are available. Choose a shorter round or another selection.`);
+            pool = await questionPool(type, mode, categories);
+            if (count > pool.length) throw new Error(availabilityError());
             const sessionId = createCardRoundId();
             const sessionType = type === 'experience-v4' || (mode === 'random' && type !== 'sexual-v4') ? type
                 : ({ 'sexual-v4': 'sexual-v5', 'relationship-v2': 'relationship-v3' })[type];
@@ -853,10 +883,26 @@
         const view = document.getElementById('compareFirstView');
         if (experience) {
             view.replaceChildren(element('h2', 'Never Have I Ever'));
-            view.append(element('p', 'Explore sexual experiences from before you and your current partner were together. Results appear after both of you submit; past experience is not consent.'));
+            view.append(element('p', 'Explore experiences from before you and your current partner were together. Results appear after both of you submit; past experience is not consent.'));
+            const categories = element('fieldset', '', 'round-builder-group');
+            categories.append(element('legend', 'Question categories'));
+            const categoryInputs = [];
+            for (const [value, text] of experienceCategories) {
+                const label = element('label');
+                const input = element('input');
+                input.type = 'checkbox';
+                input.value = value;
+                input.checked = value === 'lighthearted';
+                label.append(input, element('span', text));
+                categories.append(label);
+                categoryInputs.push(input);
+            }
+            const getCategories = () => categoryInputs.filter(input => input.checked).map(input => input.value);
+            view.append(categories);
             const length = lengthControl(view, 100);
-            const mode = selectionControl(view, 'experience-v4');
-            const start = button('Start Never Have I Ever', () => startSession('experience-v4', 'Never Have I Ever', start, length, mode), 'btn-primary');
+            const mode = selectionControl(view, 'experience-v4', getCategories);
+            categoryInputs.forEach(input => { input.onchange = () => mode.onchange(); });
+            const start = button('Start Never Have I Ever', () => startSession('experience-v4', 'Never Have I Ever', start, length, mode, getCategories), 'btn-primary');
             setupSummary(view, length, mode, start, () => 'Never Have I Ever');
             view.append(start, button('Back to home', showHomeView));
             return;
@@ -932,7 +978,7 @@
         return input;
     }
 
-    function selectionControl(view, getType) {
+    function selectionControl(view, getType, getCategories = () => null) {
         const options = element('details', '', 'comparison-selection-options');
         options.append(element('summary', 'Question options'));
         const label = element('label', 'Question selection');
@@ -950,10 +996,17 @@
         select.onchange = async () => {
             const mode = select.value;
             const type = typeof getType === 'function' ? getType() : getType;
+            const categories = getCategories();
             const current = ++request;
             select.availableCount = null;
             select.onAvailabilityChange?.();
-            if (mode === 'random') {
+            if (categories && !categories.length) {
+                select.availableCount = 0;
+                status.textContent = 'Choose at least one question category.';
+                select.onAvailabilityChange?.();
+                return;
+            }
+            if (mode === 'random' && categories === null && type !== 'experience-v4') {
                 select.availableCount = questionCounts[bankTypeFor(type)];
                 status.textContent = 'Random mix includes all questions in this set.';
                 select.onAvailabilityChange?.();
@@ -961,10 +1014,11 @@
             }
             status.textContent = 'Checking available questions…';
             try {
-                const pool = await questionPool(type, mode);
+                const pool = await questionPool(type, mode, categories);
                 if (current === request) {
                     select.availableCount = pool.length;
-                    status.textContent = `${pool.length} questions available. Deleted results and older rounds without history are not counted.${type === 'experience-v4' ? ' Earlier Never Have I Ever rounds had a different timeframe and are not counted.' : ''}`;
+                    status.textContent = mode === 'random' ? `${pool.length} questions available in the selected categories.`
+                        : `${pool.length} questions available. Deleted results and older rounds without history are not counted.${type === 'experience-v4' ? ' Earlier Never Have I Ever rounds had a different timeframe and are not counted.' : ''}`;
                     select.onAvailabilityChange?.();
                 }
             } catch (error) {
