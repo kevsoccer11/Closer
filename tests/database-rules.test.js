@@ -265,6 +265,27 @@ async function main() {
         await assertSucceeds(get(ref(partnerForJoin, `rooms/${joinRoomCode}/gameMode`)));
         await assertSucceeds(set(ref(partnerForJoin, `rooms/${joinRoomCode}/guessMe/partnerReady`), true));
 
+        const adultBase = 'rooms/defghijklmnopqrstuvwxy';
+        const adultHost = environment.authenticatedContext('adult-host').database();
+        const adultGuest = environment.authenticatedContext('adult-guest').database();
+        await assertSucceeds(set(ref(adultHost, `${adultBase}/members/host`), 'adult-host'));
+        await assertFails(set(ref(adultGuest, `${adultBase}/adultRoom`), true));
+        await assertFails(set(ref(adultHost, `${adultBase}/afterHoursRequested`), true));
+        await assertSucceeds(update(ref(adultHost, adultBase), { adultRoom: true, afterHoursRequested: true }));
+        await assertFails(set(ref(adultGuest, `${adultBase}/afterHoursRequested`), true));
+        await assertSucceeds(set(ref(adultHost, `${adultBase}/afterHoursRequested`), true));
+        await assertSucceeds(get(ref(adultGuest, `${adultBase}/afterHoursRequested`)));
+        await assertSucceeds(get(ref(adultGuest, `${adultBase}/adultRoom`)));
+        const adultRequest = { requesterUid: 'adult-guest', status: 'pending', requestedAt: Date.now() };
+        await assertSucceeds(set(ref(adultGuest, `${adultBase}/joinRequests/adult-guest`), adultRequest));
+        await assertFails(set(ref(adultHost, `${adultBase}/members/partner`), 'adult-guest'));
+        await assertFails(update(ref(adultHost, `${adultBase}/joinRequests/adult-guest`), { status: 'approved', ageConfirmed: true }));
+        await assertSucceeds(update(ref(adultHost, `${adultBase}/joinRequests/adult-guest`), { status: 'denied', resolvedAt: Date.now() }));
+        await assertSucceeds(set(ref(adultGuest, `${adultBase}/joinRequests/adult-guest`), { ...adultRequest, ageConfirmed: true }));
+        await assertSucceeds(set(ref(adultHost, `${adultBase}/members/partner`), 'adult-guest'));
+        await assertFails(set(ref(adultHost, `${adultBase}/adultRoom`), false));
+        await assertFails(set(ref(adultHost, `${adultBase}/afterHoursRequested`), false));
+
         const inviteRoom = 'cdefghijklmnopqrstuvwx';
         const inviteHost = environment.authenticatedContext('invite-host').database();
         const guestA = environment.authenticatedContext('invite-guest-a').database();

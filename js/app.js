@@ -30,6 +30,26 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     applyTheme();
 
+    document.getElementById('simplePlayBtn')?.addEventListener('click', openSimplePlay);
+    document.getElementById('simplePlayContinueBtn')?.addEventListener('click', continueSimplePlay);
+    document.getElementById('simpleSetupContinueBtn')?.addEventListener('click', saveSimpleSetup);
+    document.getElementById('simpleSetupBackBtn')?.addEventListener('click', closeSimpleSetup);
+    document.getElementById('closeSimpleSetupBtn')?.addEventListener('click', closeSimpleSetup);
+    document.getElementById('simpleComparisonSet')?.addEventListener('change', updateSimpleSetupCount);
+    document.getElementById('simpleConversationCategories')?.addEventListener('change', updateSimpleConversationPillars);
+    document.getElementById('simpleSelectTopicsBtn')?.addEventListener('click', () => document.querySelectorAll('#simpleTopicsList input').forEach(input => { input.checked = true; }));
+    document.getElementById('simpleClearTopicsBtn')?.addEventListener('click', () => document.querySelectorAll('#simpleTopicsList input').forEach(input => { input.checked = false; }));
+    document.getElementById('closeSimplePlayBtn')?.addEventListener('click', () => setModalOpen(document.getElementById('simplePlayModal'), false));
+    document.getElementById('simplePlayJoinBtn')?.addEventListener('click', () => {
+        setModalOpen(document.getElementById('simplePlayModal'), false);
+        document.getElementById('simpleJoinStatus').textContent = '';
+        setModalOpen(document.getElementById('simpleJoinModal'), true);
+        document.getElementById('simpleRoomCode')?.focus();
+    });
+    document.getElementById('closeSimpleRoomBtn')?.addEventListener('click', () => setModalOpen(document.getElementById('simpleRoomModal'), false));
+    document.getElementById('closeSimpleJoinBtn')?.addEventListener('click', () => setModalOpen(document.getElementById('simpleJoinModal'), false));
+    document.getElementById('simpleJoinRequestBtn')?.addEventListener('click', joinSimpleRoom);
+
     // Basic focus trapping for open dialogs/drawers.
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {

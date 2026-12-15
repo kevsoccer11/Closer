@@ -20,6 +20,263 @@ function check(label, fn) {
 }
 
 const html = fs.readFileSync('index.html', 'utf8');
+check('Simple play describes every game mode', () => {
+    const chooser = html.match(/<div class="modal-overlay hidden" id="simplePlayModal">([\s\S]*?)<\/section>/)?.[1];
+    for (const [value, name, description] of [
+        ['conversation', 'Conversation cards', 'Take turns answering random questions'],
+        ['guess-me', 'You Get Me', "Predict each other's answers"],
+        ['curious', 'Curious Together', "Answer privately about what you're open to"],
+        ['experience', 'Never Have I Ever', 'Choose categories and compare experiences from before your relationship']
+    ]) {
+        if (!chooser?.includes(`value="${value}"`) || !chooser.includes(`<strong>${name}</strong>`) || !chooser.includes(description)) {
+            throw new Error(`Missing description for ${name}`);
+        }
+    }
+});
+check('Simple play creates a private room and routes all four games', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('const simplePlayNames =');
+    const end = source.indexOf('\nfunction openNewGameFlow()', start);
+    if (start < 0 || end < 0) throw new Error('Simple play functions not found');
+    class Node {
+        constructor() {
+            this.children = [];
+            this.dataset = {};
+            this.textContent = '';
+            this.disabled = false;
+            this.value = '';
+            this.checked = false;
+            const classes = new Set(['hidden']);
+            this.classList = {
+                contains: value => classes.has(value),
+                add: value => classes.add(value),
+                remove: value => classes.delete(value),
+                toggle: (value, state) => state ? classes.add(value) : classes.delete(value)
+            };
+        }
+        append(...nodes) { this.children.push(...nodes); }
+        appendChild(node) { this.children.push(node); return node; }
+        replaceChildren(...nodes) { this.children = nodes; }
+        querySelectorAll() { return this.children.flatMap(node => node.type === 'checkbox' ? [node] : node.querySelectorAll ? node.querySelectorAll() : []); }
+        focus() {}
+    }
+    const elements = Object.fromEntries([
+        'simpleRoomModal', 'simpleRoomContent', 'simpleRoomStatus', 'simplePlayModal',
+        'simplePlayStatus', 'simplePlayContinueBtn', 'roundBuilderModal',
+        'simpleJoinModal', 'simpleJoinStatus', 'simpleJoinRequestBtn', 'simpleRoomCode',
+        'simpleSetupModal', 'simpleSetupTitle', 'simpleSetupStatus', 'simpleQuestionCount', 'simpleVibe',
+        'simpleComparisonSet', 'simpleConversationCategories', 'simpleVibeGroup', 'simpleComparisonGroup',
+        'simpleExperienceCategories', 'simpleSetupContinueBtn', 'simpleConversationTopics', 'simpleTopicsList'
+    ].map(id => [id, new Node()]));
+    for (const value of ['spark', 'heat', 'closer', 'together']) {
+        const node = new Node(); node.type = 'checkbox'; node.value = value;
+        elements.simpleConversationCategories.appendChild(node);
+    }
+    let game = 'conversation';
+    const events = [];
+    const context = vm.createContext({
+        console, confirm: () => false, navigator: { clipboard: { writeText: async value => events.push(['copy', value]) } },
+        localStorage: { setItem() {} }, EXPLICIT_AGE_CONFIRMATION_KEY: 'age',
+        window: { roomRef: null, currentRoomCode: null, currentRoomRole: null,
+            openCompareFirstSetup: (value, settings) => events.push(['compare', value, settings]),
+            getExperienceCategories: () => [['lighthearted', 'Lighthearted'], ['sexual', 'Sexual experiences']] },
+        document: {
+            body: { dataset: { pack: 'old-pack' } },
+            getElementById: id => elements[id] || null,
+            querySelector: () => ({ value: game }),
+            querySelectorAll: selector => elements[selector.match(/^#(\w+)/)[1]].querySelectorAll().filter(input => input.checked),
+            createElement: () => new Node(),
+            createTextNode: value => Object.assign(new Node(), { textContent: value })
+        },
+        partnerConnected: false, currentRoomGameModeLoaded: false, favoritesOnly: true, browseMode: true,
+        getRoundTopics: modules => modules.map(module => `${module}::${module}-topic`),
+        getCardsForRoundSelection: () => Array(100),
+        setModalOpen: (node, open) => node?.classList[open ? 'remove' : 'add']('hidden'),
+        createJoinRequestsSection: () => Object.assign(new Node(), { textContent: 'approval controls' }),
+        createRoom: async () => {
+            events.push(['create']);
+            context.window.roomRef = { update: async value => events.push(['adult', value.adultRoom, value.afterHoursRequested]) };
+            context.window.currentRoomCode = 'room-code';
+            context.window.currentRoomRole = 'host';
+        },
+        requestRoomAccess: async code => {
+            if (code !== 'valid-code') throw new Error('Invalid code');
+            context.window.currentRoomRole = 'requesting';
+        },
+        applyRoundSelection: async (...args) => { events.push(['round', ...args]); return true; },
+        openGuessMeSetup: settings => events.push(['guess', settings]),
+        showToast: message => events.push(['toast', message])
+    });
+    vm.runInContext(source.slice(start, end), context);
+    await context.continueSimplePlay();
+    if (events.some(event => event[0] === 'create')) throw new Error('room created before customization');
+    elements.simpleQuestionCount.value = '12';
+    elements.simpleConversationCategories.children[1].checked = false;
+    await context.updateSimpleConversationPillars({ target: elements.simpleConversationCategories.children[1] });
+    await context.saveSimpleSetup();
+    if (events.filter(event => event[0] === 'create').length !== 1
+        || elements.simpleRoomModal.classList.contains('hidden')
+        || !elements.simpleRoomContent.children.some(node => node.textContent === 'approval controls')
+        || elements.simpleRoomContent.children.some(node => node.textContent.startsWith('Continue to'))) {
+        throw new Error('room creation or waiting screen failed');
+    }
+    context.partnerConnected = true;
+    context.currentRoomGameModeLoaded = true;
+    context.renderSimpleRoom();
+    const continueButton = elements.simpleRoomContent.children.find(node => node.textContent === 'Continue to Conversation cards');
+    if (!continueButton) throw new Error('connected room did not become ready');
+    await continueButton.onclick();
+    const round = events.find(event => event[0] === 'round');
+    if (!round || round[1].modules.join(',') !== 'spark,closer,together'
+        || round[1].topics.join(',') !== 'spark::spark-topic,closer::closer-topic,together::together-topic' || !round[1].questions || round[1].activities || round[1].multipleChoice
+        || round[3] !== 12 || context.favoritesOnly || context.browseMode || context.document.body.dataset.pack) {
+        throw new Error('random conversation inherited filters or used the wrong selection');
+    }
+    for (const [choice, eventName, argument] of [
+        ['guess-me', 'guess', undefined], ['curious', 'compare', false], ['experience', 'compare', true]
+    ]) {
+        game = choice;
+        await context.continueSimplePlay();
+        elements.simpleQuestionCount.value = '10';
+        if (choice === 'guess-me') elements.simpleVibe.value = 'deep';
+        await context.saveSimpleSetup();
+        const button = elements.simpleRoomContent.children.find(node => node.textContent.startsWith('Continue to'));
+        if (!button) throw new Error(`${choice} did not enter the connected room screen`);
+        await button.onclick();
+        if (!events.some(event => event[0] === eventName && (eventName === 'guess' || event[1] === argument))) throw new Error(`${choice} did not open its existing setup`);
+        const event = events.findLast(entry => entry[0] === eventName);
+        const settings = eventName === 'guess' ? event[1] : event[2];
+        if (settings?.count !== 10 || (choice === 'guess-me' && settings.vibe !== 'deep')
+            || (choice === 'experience' && settings.categories.join(',') !== 'lighthearted')
+            || (choice === 'curious' && settings.questionSet !== 'relationship-v2')) {
+            throw new Error(`${choice} did not preserve the chosen settings`);
+        }
+    }
+    if (events.filter(event => event[0] === 'create').length !== 1) throw new Error('existing room was not reused');
+    context.partnerConnected = false;
+    game = 'experience';
+    await context.continueSimplePlay();
+    elements.simpleExperienceCategories.querySelectorAll().find(node => node.value === 'sexual').checked = true;
+    const writesBefore = events.length;
+    await context.saveSimpleSetup();
+    if (!elements.simpleSetupStatus.textContent.includes('18 or older') || events.length !== writesBefore) {
+        throw new Error('adult room was saved without host confirmation');
+    }
+    context.confirm = () => true;
+    await context.saveSimpleSetup();
+    if (!events.some(event => event[0] === 'adult' && event[1] === true)) throw new Error('adult room flag was not saved');
+    context.window.roomRef = null;
+    context.window.currentRoomRole = null;
+    elements.simpleRoomCode.value = 'bad-code';
+    await context.joinSimpleRoom();
+    if (!elements.simpleJoinStatus.textContent.includes('Invalid code')) throw new Error('join failure was hidden');
+    elements.simpleRoomCode.value = 'valid-code';
+    await context.joinSimpleRoom();
+    if (context.window.currentRoomRole !== 'requesting' || !elements.simpleJoinModal.classList.contains('hidden')) {
+        throw new Error('partner join request did not enter the existing approval flow');
+    }
+});
+
+check('Adult room join requires individual self-attestation', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('async function requestRoomAccess(');
+    const end = source.indexOf('\n\nconst simplePlayNames', start);
+    const writes = [];
+    let confirmed = false;
+    let afterHours = false;
+    let partnerSeat = null;
+    let listener = null;
+    const permissions = [];
+    const room = { child: path => ({
+        once: async () => ({ val: () => path === 'members/host' ? 'host' : path === 'members/partner' ? partnerSeat : path === 'adultRoom' ? true : path === 'afterHoursRequested' ? afterHours : null }),
+        set: async value => writes.push(value),
+        on: (event, handler) => { listener = handler; }
+    }) };
+    const context = vm.createContext({
+        window: { db: { ref: () => room }, firebase: { auth: () => ({ currentUser: { uid: 'guest' } }) }, roomRef: null },
+        localStorage: { setItem() {} }, EXPLICIT_AGE_CONFIRMATION_KEY: 'age',
+        confirm: () => confirmed,
+        promptRoomIdentity: async () => ({ name: 'Guest', icon: '⭐' }),
+        savePlayerIdentity: () => {}, detachRoomAccessListeners: () => {}, updatePrivateShareUi: () => {},
+        setPairStatus: () => {}, showJoinWaitBanner: () => {}, renderPairManagement: () => {},
+        pendingJoinRequestRef: null, currentCard: null, joinRequestListener: null,
+        connectToRoom: () => {}, setExplicitConsent: async value => permissions.push(value),
+        document: { getElementById: () => null }, showToast: () => {}, console
+    });
+    vm.runInContext(source.slice(start, end), context);
+    try {
+        await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+        throw new Error('declined confirmation was accepted');
+    } catch (error) {
+        if (!error.message.includes('18 or older')) throw error;
+    }
+    if (writes.length) throw new Error('request written without confirmation');
+    confirmed = true;
+    await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+    if (writes.length !== 1 || writes[0].ageConfirmed !== true) throw new Error('confirmed join request was not recorded');
+    afterHours = true;
+    let prompts = 0;
+    context.confirm = () => ++prompts === 1;
+    await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+    partnerSeat = 'guest';
+    listener({ val: () => ({ status: 'approved' }) });
+    await new Promise(resolve => setImmediate(resolve));
+    if (prompts !== 2 || permissions.length) throw new Error('age confirmation was confused with After Hours permission');
+});
+
+check('Simple play restores conversation filters when a switch is cancelled', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('const simplePlayNames =');
+    const end = source.indexOf('\nfunction openNewGameFlow()', start);
+    const builder = { dataset: { selectedPack: 'old' } };
+    const status = { textContent: '' };
+    const context = vm.createContext({
+        window: {}, favoritesOnly: true, browseMode: true,
+        document: { body: { dataset: { pack: 'old' } }, getElementById: id => id === 'roundBuilderModal' ? builder : status },
+        applyRoundSelection: async () => false
+    });
+    vm.runInContext(source.slice(start, end), context);
+    await context.openSelectedSimpleGame('conversation');
+    if (builder.dataset.selectedPack !== 'old' || context.document.body.dataset.pack !== 'old'
+        || !context.favoritesOnly || !context.browseMode || !status.textContent) {
+        throw new Error('cancelled round changed prior filters or hid its status');
+    }
+});
+
+check('Simple play host approval reserves the partner seat before approving', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('function createJoinRequestsSection(');
+    const end = source.indexOf('\nfunction setPairStatus(', start);
+    class Node {
+        constructor() { this.children = []; this.textContent = ''; }
+        append(...nodes) { this.children.push(...nodes); }
+        appendChild(node) { this.children.push(node); }
+        setAttribute() {}
+    }
+    const writes = [];
+    const status = new Node();
+    const context = vm.createContext({
+        console, pendingJoinRequests: { guest: { status: 'pending' } },
+        describeJoinRequester: () => 'Guest wants to join',
+        window: { currentRoomRole: 'host', roomRef: { child: path => ({
+            once: async () => ({ val: () => false }),
+            transaction: async update => { writes.push(['seat', update(null)]); return { committed: true }; },
+            update: async value => writes.push([path, value.status])
+        }) } },
+        document: { createElement: () => new Node(), getElementById: id => id === 'simpleRoomStatus' ? status : null },
+        setPairStatus: () => {}
+    });
+    vm.runInContext(source.slice(start, end), context);
+    const section = context.createJoinRequestsSection('Waiting');
+    const request = section.children.find(node => node.className === 'room-request-item');
+    const approve = request.children[1].children[0];
+    approve.onclick();
+    await new Promise(resolve => setImmediate(resolve));
+    if (JSON.stringify(writes) !== JSON.stringify([['seat', 'guest'], ['joinRequests/guest', 'approved']])) {
+        throw new Error('host approval did not reserve the partner seat before confirming');
+    }
+});
+
 check('Compare First question sets have unique openness prompts', () => {
     const sets = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
     const ids = new Set();
@@ -158,6 +415,7 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
         replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
         setAttribute(name, value) { this[name] = value; }
         addEventListener() {}
+        dispatchEvent() {}
         querySelector() { return null; }
     }
     let sessionNumber = 0;
@@ -188,6 +446,7 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             partnerConnected: true,
             confirmRoomSwitch: async () => true,
             createCardRoundId: () => `session-${++sessionNumber}`,
+            Event: class { constructor(type) { this.type = type; } },
             setTimeout, clearTimeout, console, showHomeView() {}, showToast() {}
         });
         vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
@@ -197,6 +456,20 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
         return { context, nodes };
     });
     const flush = () => new Promise(resolve => setImmediate(resolve));
+    devices[0].context.window.openCompareFirstSetup(true, { count: 7, categories: ['romance', 'food'] });
+    const configuredView = devices[0].nodes.compareFirstView;
+    const configuredCategories = configuredView.children.find(node => node.tag === 'fieldset').children.slice(1).map(label => label.children[0]);
+    const configuredLength = configuredView.children.find(node => node.tag === 'label' && node.children.length === 2).children[1];
+    if (configuredLength.value !== '7' || configuredCategories.filter(input => input.checked).map(input => input.value).join(',') !== 'romance,food'
+        || configuredCategories.some(input => !input.disabled)) {
+        throw new Error('experience settings were not preserved in the connected setup');
+    }
+    devices[0].context.window.openCompareFirstSetup(false, { count: 13, questionSet: 'sexual-v4' });
+    const configuredSet = configuredView.children.find(node => node.tag === 'fieldset').children.slice(1).map(label => label.children[0]);
+    const setLength = configuredView.children.find(node => node.tag === 'label' && node.children.length === 2).children[1];
+    if (!configuredSet.find(input => input.value === 'sexual-v4')?.checked || configuredSet.some(input => !input.disabled) || setLength.value !== '13') {
+        throw new Error('Curious Together settings were not preserved in the connected setup');
+    }
     for (let round = 0; round < 3; round++) {
         for (const { nodes } of devices) {
             nodes.appDrawer.classList.remove('hidden');
@@ -891,7 +1164,7 @@ check('play mode choices stay reachable and dark mode uses a transparent logo', 
         || !styles.includes('#playModeModal .play-mode-card {\n    gap: 0;')) {
         throw new Error('play-mode choices are not laid out as a compact, reachable group');
     }
-    const overlayRule = styles.match(/\.modal-overlay#playModeModal,\s*\.modal-overlay#playerNamesModal,\s*\.modal-overlay#guessMeSetupModal \{([^}]*)\}/);
+    const overlayRule = styles.match(/\.modal-overlay#playModeModal,\s*\.modal-overlay#playerNamesModal,\s*\.modal-overlay#guessMeSetupModal[^{}]*\{([^}]*)\}/);
     const navigationRule = styles.match(/\.app-bottom-nav \{([^}]*)\}/);
     const overlayZIndex = Number(overlayRule?.[1].match(/z-index:\s*(\d+)/)?.[1]);
     const navigationZIndex = Number(navigationRule?.[1].match(/z-index:\s*(\d+)/)?.[1]);

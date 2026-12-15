@@ -4199,7 +4199,11 @@ body:not(.light-theme) .app-bottom-nav button.active {
 
 .modal-overlay#playModeModal,
 .modal-overlay#playerNamesModal,
-.modal-overlay#guessMeSetupModal {
+.modal-overlay#guessMeSetupModal,
+.modal-overlay#simplePlayModal,
+.modal-overlay#simpleSetupModal,
+.modal-overlay#simpleRoomModal,
+.modal-overlay#simpleJoinModal {
     align-items: flex-end;
     padding: 0;
     background: rgba(35, 20, 48, 0.28);
@@ -4208,7 +4212,11 @@ body:not(.light-theme) .app-bottom-nav button.active {
 
 #playModeModal .modal-card,
 #playerNamesModal .modal-card,
-#guessMeSetupModal .modal-card {
+#guessMeSetupModal .modal-card,
+#simplePlayModal .modal-card,
+#simpleSetupModal .modal-card,
+#simpleRoomModal .modal-card,
+#simpleJoinModal .modal-card {
     width: 100%;
     max-width: 560px;
     max-height: min(88dvh, 760px);
@@ -4217,6 +4225,26 @@ body:not(.light-theme) .app-bottom-nav button.active {
     border-radius: 24px 24px 0 0;
     background: var(--card-bg);
     color: var(--text-main);
+}
+
+#simplePlayModal .simple-game-details {
+    display: grid;
+    gap: 3px;
+    line-height: 1.35;
+}
+
+#simplePlayModal .simple-game-details > span {
+    color: var(--text-muted);
+}
+
+#simplePlayModal:not(.hidden) ~ #roomIdentityModal,
+#simpleSetupModal:not(.hidden) ~ #roomIdentityModal,
+#simpleJoinModal:not(.hidden) ~ #roomIdentityModal {
+    z-index: 10030;
+}
+
+body:has(#simpleRoomModal:not(.hidden)) #explicitAgeGate {
+    z-index: 10030;
 }
 
 #playModeModal .play-mode-card {

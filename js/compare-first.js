@@ -11,6 +11,7 @@
         ['social', 'Social Media & Modern Life'], ['deep', 'Deep & Surprising'],
         ['domestic', 'Domestic Life & Habits']
     ];
+    window.getExperienceCategories = () => experienceCategories.map(([id, name]) => [id, name]);
     const legacySexualCount = 140;
     let room = null;
     let currentListener = null;
@@ -873,7 +874,7 @@
         view.append(label, start, button('Back to Curious Together', () => window.openCompareFirstSetup()));
     }
 
-    window.openCompareFirstSetup = (experience = false) => {
+    window.openCompareFirstSetup = (experience = false, initial = null) => {
         if (!window.roomRef || !isSeatedRoomMember() || !partnerConnected) {
             showToast(`Connect both partners in a room to play ${experience ? 'Never Have I Ever' : 'Curious Together'}.`);
             document.getElementById('appNavConnect')?.click();
@@ -892,7 +893,8 @@
                 const input = element('input');
                 input.type = 'checkbox';
                 input.value = value;
-                input.checked = value === 'lighthearted';
+                input.checked = initial?.categories ? initial.categories.includes(value) : value === 'lighthearted';
+                input.disabled = Boolean(initial);
                 label.append(input, element('span', text));
                 categories.append(label);
                 categoryInputs.push(input);
@@ -900,6 +902,7 @@
             const getCategories = () => categoryInputs.filter(input => input.checked).map(input => input.value);
             view.append(categories);
             const length = lengthControl(view, 100);
+            if (initial) length.value = String(initial.count);
             const mode = selectionControl(view, 'experience-v4', getCategories);
             categoryInputs.forEach(input => { input.onchange = () => mode.onchange(); });
             const start = button('Start Never Have I Ever', () => startSession('experience-v4', 'Never Have I Ever', start, length, mode, getCategories), 'btn-primary');
@@ -924,6 +927,7 @@
             radio.name = 'comparisonQuestionSet';
             radio.value = choice.type;
             radio.checked = choice === selected;
+            radio.disabled = Boolean(initial);
             const text = element('span', '', 'comparison-set-card-text');
             text.append(element('strong', choice.name), element('span', choice.description));
             label.append(radio, text);
@@ -946,6 +950,15 @@
                 updateSummary();
                 return mode.onchange();
             };
+        }
+        if (initial) {
+            const selectedInput = inputs.find(({ choice }) => choice.type === initial.questionSet);
+            if (selectedInput) {
+                selectedInput.radio.checked = true;
+                selectedInput.radio.onchange();
+            }
+            length.value = String(initial.count);
+            length.dispatchEvent(new Event('input', { bubbles: true }));
         }
         view.append(start, button('Create a custom prompt round', openCustomComparisonSetup), button('Back to home', showHomeView));
     };

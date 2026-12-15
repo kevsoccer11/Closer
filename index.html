@@ -25,7 +25,7 @@
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 
     <!-- App Stylesheet -->
-    <link rel="stylesheet" href="css/styles.css?v=501">
+    <link rel="stylesheet" href="css/styles.css?v=505">
 
     <!-- Firebase Compat SDKs -->
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -76,6 +76,7 @@
                 <img src="img/hero.jpg" alt="Diverse couples walking toward a welcoming home at sunset" class="app-hero-image" loading="lazy">
                 <p>Meaningful conversations, playful moments, and a deeper connection.</p>
                 <button class="btn-primary" id="createNewGameBtn" type="button" onclick="try{openNewGameFlow();}catch(e){alert('Could not open: '+e.message);}">Start a conversation</button>
+                <button class="btn-secondary" id="simplePlayBtn" type="button">Simple play · choose a game</button>
             </div>
         </section>
         <div class="home-shortcuts">
@@ -811,9 +812,9 @@
     <!-- Project Scripts -->
     <script src="js/firebase-config.js?v=425"></script>
     <script src="js/app-state.js?v=425"></script>
-    <script src="js/app-logic.js?v=501"></script>
-    <script src="js/compare-first.js?v=518"></script>
-    <script src="js/app.js?v=425"></script>
+    <script src="js/app-logic.js?v=504"></script>
+    <script src="js/compare-first.js?v=519"></script>
+    <script src="js/app.js?v=428"></script>
 
     <script>
         if ('serviceWorker' in navigator) {
@@ -860,6 +861,88 @@
         }
     </script>
 <!-- Play mode modal -->
+<div class="modal-overlay hidden" id="simplePlayModal">
+    <section class="modal-card simple-play-card" role="dialog" aria-modal="true" aria-labelledby="simplePlayTitle">
+        <div class="round-builder-heading">
+            <div>
+                <h2 id="simplePlayTitle">Choose a game</h2>
+                <p>Pick a game, create a private room, and share the code with your partner.</p>
+            </div>
+            <button class="icon-btn" id="closeSimplePlayBtn" type="button" aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <fieldset class="round-builder-group">
+            <legend>Games</legend>
+            <label><input type="radio" name="simplePlayGame" value="conversation" checked> <span class="simple-game-details"><strong>Conversation cards</strong><span>Take turns answering random questions and getting closer.</span></span></label>
+            <label><input type="radio" name="simplePlayGame" value="guess-me"> <span class="simple-game-details"><strong>You Get Me</strong><span>Predict each other's answers and see how well you know one another.</span></span></label>
+            <label><input type="radio" name="simplePlayGame" value="curious"> <span class="simple-game-details"><strong>Curious Together</strong><span>Answer privately about what you're open to, then compare together.</span></span></label>
+            <label><input type="radio" name="simplePlayGame" value="experience"> <span class="simple-game-details"><strong>Never Have I Ever</strong><span>Choose categories and compare experiences from before your relationship.</span></span></label>
+        </fieldset>
+        <p id="simplePlayStatus" class="pair-status" role="status" aria-live="polite"></p>
+        <button class="btn-primary" id="simplePlayContinueBtn" type="button">Customize game</button>
+        <button class="btn-secondary" id="simplePlayJoinBtn" type="button">I have a room code</button>
+    </section>
+</div>
+<div class="modal-overlay hidden" id="simpleSetupModal">
+    <section class="modal-card simple-play-card" role="dialog" aria-modal="true" aria-labelledby="simpleSetupTitle">
+        <div class="round-builder-heading">
+            <h2 id="simpleSetupTitle">Customize game</h2>
+            <button class="icon-btn" id="closeSimpleSetupBtn" type="button" aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <div class="modal-form">
+            <label for="simpleQuestionCount">Number of questions</label>
+            <input id="simpleQuestionCount" type="number" min="1" max="100" step="1" value="20" inputmode="numeric">
+        </div>
+        <fieldset class="round-builder-group hidden" id="simpleConversationCategories">
+            <legend>Conversation pillars</legend>
+            <label><input type="checkbox" value="spark" checked> Spark · Fun &amp; playful</label>
+            <label><input type="checkbox" value="heat" checked> Heat · Romance &amp; desire</label>
+            <label><input type="checkbox" value="closer" checked> Closer · Emotional depth</label>
+            <label><input type="checkbox" value="together" checked> Life Together · Home, money &amp; family</label>
+            <label><input type="checkbox" value="afterhours"> After Hours · Sex &amp; exploration (18+)</label>
+        </fieldset>
+        <fieldset class="round-builder-group hidden" id="simpleConversationTopics">
+            <legend>Conversation topics</legend>
+            <div class="round-topic-actions"><button class="text-button" id="simpleSelectTopicsBtn" type="button">Select all</button><button class="text-button" id="simpleClearTopicsBtn" type="button">Clear</button></div>
+            <div class="round-topics" id="simpleTopicsList"></div>
+        </fieldset>
+        <div class="modal-form hidden" id="simpleVibeGroup">
+            <label for="simpleVibe">Question vibe</label>
+            <select id="simpleVibe"><option value="mixed">Mixed</option><option value="playful">Playful</option><option value="romantic">Romantic</option><option value="deep">Deep</option></select>
+        </div>
+        <div class="modal-form hidden" id="simpleComparisonGroup">
+            <label for="simpleComparisonSet">Question set</label>
+            <select id="simpleComparisonSet"><option value="relationship-v2">Life Together</option><option value="sexual-v4">Bold &amp; Intimate (18+)</option></select>
+        </div>
+        <fieldset class="round-builder-group hidden" id="simpleExperienceCategories"><legend>Question categories</legend></fieldset>
+        <p id="simpleSetupStatus" class="pair-status" role="status" aria-live="polite"></p>
+        <button class="btn-primary" id="simpleSetupContinueBtn" type="button">Create room</button>
+        <button class="btn-secondary" id="simpleSetupBackBtn" type="button">Back</button>
+    </section>
+</div>
+<div class="modal-overlay hidden" id="simpleRoomModal">
+    <section class="modal-card simple-play-card" role="dialog" aria-modal="true" aria-labelledby="simpleRoomTitle">
+        <div class="round-builder-heading">
+            <h2 id="simpleRoomTitle">Private room</h2>
+            <button class="icon-btn" id="closeSimpleRoomBtn" type="button" aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <div id="simpleRoomContent"></div>
+        <p id="simpleRoomStatus" class="pair-status" role="status" aria-live="polite"></p>
+    </section>
+</div>
+<div class="modal-overlay hidden" id="simpleJoinModal">
+    <section class="modal-card simple-play-card" role="dialog" aria-modal="true" aria-labelledby="simpleJoinTitle">
+        <div class="round-builder-heading">
+            <h2 id="simpleJoinTitle">Join a private room</h2>
+            <button class="icon-btn" id="closeSimpleJoinBtn" type="button" aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <div class="modal-form">
+            <label for="simpleRoomCode">Room code from the host</label>
+            <input id="simpleRoomCode" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <button class="btn-primary" id="simpleJoinRequestBtn" type="button">Request to join</button>
+        <p id="simpleJoinStatus" class="pair-status" role="status" aria-live="polite"></p>
+    </section>
+</div>
 <!-- Player names modal -->
 <div class="modal-overlay hidden" id="playerNamesModal">
     <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="playerNamesTitle">

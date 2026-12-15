@@ -55,9 +55,19 @@
           },
           "partner": {
             ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/)",
-            ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && root.child('rooms').child($roomCode).child('members/host').val() === auth.uid && !data.exists() && newData.isString() && root.child('rooms').child($roomCode).child('joinRequests').child(newData.val()).child('status').val() === 'pending'",
+            ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && root.child('rooms').child($roomCode).child('members/host').val() === auth.uid && !data.exists() && newData.isString() && root.child('rooms').child($roomCode).child('joinRequests').child(newData.val()).child('status').val() === 'pending' && (root.child('rooms').child($roomCode).child('adultRoom').val() !== true || root.child('rooms').child($roomCode).child('joinRequests').child(newData.val()).child('ageConfirmed').val() === true)",
             ".validate": "newData.isString()"
           }
+        },
+        "adultRoom": {
+          ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/)",
+          ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && root.child('rooms').child($roomCode).child('members/host').val() === auth.uid && !root.child('rooms').child($roomCode).child('members/partner').exists()",
+          ".validate": "newData.isBoolean()"
+        },
+        "afterHoursRequested": {
+          ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/)",
+          ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && root.child('rooms').child($roomCode).child('members/host').val() === auth.uid && !root.child('rooms').child($roomCode).child('members/partner').exists()",
+          ".validate": "newData.isBoolean() && (newData.val() === false || newData.parent().child('adultRoom').val() === true)"
         },
         "playerNames": {
           ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === root.child('rooms').child($roomCode).child('members/host').val() || auth.uid === root.child('rooms').child($roomCode).child('members/partner').val())",
@@ -124,7 +134,7 @@
           ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && root.child('rooms').child($roomCode).child('members/host').val() === auth.uid",
           "$requestUid": {
             ".read": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && (auth.uid === $requestUid || root.child('rooms').child($roomCode).child('members/host').val() === auth.uid)",
-            ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && ((auth.uid === $requestUid && root.child('rooms').child($roomCode).child('members/host').exists() && root.child('rooms').child($roomCode).child('members/partner').val() === null && (!data.exists() || data.child('status').val() === 'denied') && newData.child('requesterUid').val() === auth.uid && newData.child('status').val() === 'pending' && (!newData.child('inviteToken').exists() || (root.child('rooms').child($roomCode).child('invite').child('token').val() === newData.child('inviteToken').val() && root.child('rooms').child($roomCode).child('invite').child('expiresAt').val() > now && !root.child('rooms').child($roomCode).child('invite').child('claimedBy').exists() && newData.parent().parent().child('invite/claimedBy').val() === auth.uid))) || (root.child('rooms').child($roomCode).child('members/host').val() === auth.uid && data.child('status').val() === 'pending' && (newData.child('status').val() === 'approved' || newData.child('status').val() === 'denied')))",
+            ".write": "auth != null && $roomCode.matches(/^[A-Za-z0-9_-]{22}$/) && ((auth.uid === $requestUid && root.child('rooms').child($roomCode).child('members/host').exists() && root.child('rooms').child($roomCode).child('members/partner').val() === null && (!data.exists() || data.child('status').val() === 'denied') && newData.child('requesterUid').val() === auth.uid && newData.child('status').val() === 'pending' && (!newData.child('inviteToken').exists() || (root.child('rooms').child($roomCode).child('invite').child('token').val() === newData.child('inviteToken').val() && root.child('rooms').child($roomCode).child('invite').child('expiresAt').val() > now && !root.child('rooms').child($roomCode).child('invite').child('claimedBy').exists() && newData.parent().parent().child('invite/claimedBy').val() === auth.uid))) || (root.child('rooms').child($roomCode).child('members/host').val() === auth.uid && data.child('status').val() === 'pending' && newData.child('ageConfirmed').val() === data.child('ageConfirmed').val() && (newData.child('status').val() === 'approved' || newData.child('status').val() === 'denied')))",
             ".validate": "newData.hasChildren(['requesterUid', 'status', 'requestedAt']) && newData.child('requesterUid').val() === $requestUid && (newData.child('status').val() === 'pending' || newData.child('status').val() === 'approved' || newData.child('status').val() === 'denied') && newData.child('requestedAt').isNumber() && (!newData.child('resolvedAt').exists() || newData.child('resolvedAt').isNumber())",
             "requesterUid": {
               ".validate": "newData.isString()"
@@ -134,6 +144,9 @@
             },
             "requestedAt": {
               ".validate": "newData.isNumber()"
+            },
+            "ageConfirmed": {
+              ".validate": "newData.val() === true"
             },
             "resolvedAt": {
               ".validate": "newData.isNumber()"
