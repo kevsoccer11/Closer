@@ -1149,12 +1149,27 @@ check('Compare First completes each set and compares the final answer', async ()
             throw new Error(`${type}: incorrect submitted answer string`);
         }
         if (!retry || view.children.some(node => ['Curious Together results', 'Never Have I Ever results'].includes(node.textContent))) throw new Error(`${type}: results revealed before partner submitted`);
+        if (!view.children.some(node => node.textContent === 'Start another round')
+            || !view.children.some(node => node.textContent === 'Choose a different game')
+            || !view.children.some(node => node.textContent?.includes('Starting another game may require their approval'))) {
+            throw new Error(`${type}: next-round options missing after submitting`);
+        }
+        context.window.attachOpennessComparison();
+        await flush();
+        if (!view.children.some(node => node.textContent === 'Start another round')
+            || !view.children.some(node => node.textContent === 'Choose a different game')) {
+            throw new Error(`${type}: next-round options missing when resuming the waiting screen`);
+        }
         values['compareFirst/sessions/session/answers/partner'] = type === 'experience' ? 'NNH' + 'H'.repeat(count - 4) + 'N'
             : type === 'sexual-v3' ? 'O'.repeat(count - 2) + 'mM' : 'O'.repeat(count - 1) + 'M';
         await retry();
         const sections = view.children.filter(node => node.tag === 'details');
         const title = type === 'experience' ? 'Never Have I Ever results' : 'Curious Together results';
         if (!view.children.some(node => node.tag === 'h2' && node.textContent === title)) throw new Error(`${type}: incorrect results title`);
+        if (view.children[1]?.textContent !== 'Start another round'
+            || view.children[2]?.textContent !== 'Choose a different game') {
+            throw new Error(`${type}: next-round options are not at the top of the results`);
+        }
         const firstGroup = type === 'experience' ? 'Both have' : 'Matching yes';
         const finalGroup = type === 'experience' ? 'Not shared (2)' : 'Not for me (1)';
         const sameRoleCount = type === 'sexual-v3'
@@ -1191,6 +1206,85 @@ check('Compare First completes each set and compares the final answer', async ()
         if (nextType !== (type === 'experience') || !chooserOpened) {
             throw new Error(`${type}: next-round options did not open the correct setup`);
         }
+    }
+});
+
+check('current comparison games keep next-round choices visible after submission and results', async () => {
+    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    for (const experience of [false, true]) {
+        const type = experience ? 'experience-v4' : 'relationship-v2';
+        const meta = { type, length: 1, seed: 1 };
+        if (experience) meta.selection = bank.experience[0].id;
+        const values = {
+            'compareFirst/sessions/current/type': type,
+            'compareFirst/history/current': meta,
+            'members/partner': 'partner'
+        };
+        let retry;
+        class Node {
+            constructor(tag) {
+                this.tag = tag; this.children = [];
+                this.classList = { add() {}, remove() {} };
+            }
+            append(...nodes) { this.children.push(...nodes); nodes.forEach(node => { node.parentNode = this; }); }
+            appendChild(node) { this.append(node); }
+            replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+            setAttribute() {}
+            addEventListener() {}
+            dispatchEvent() {}
+            querySelector() { return null; }
+        }
+        const view = new Node('section');
+        const room = { child: path => ({
+            once: async () => ({ val: () => values[path] ?? null, exists: () => values[path] != null }),
+            set: async value => { values[path] = value; },
+            on: (event, listener) => { if (path === 'compareFirst/current') listener({ val: () => 'current' }); },
+            off() {}
+        }) };
+        const storage = new Map();
+        const context = vm.createContext({
+            window: { roomRef: room, currentRoomRole: 'host', firebase: { auth: () => ({ currentUser: { uid: 'host' } }) } },
+            document: { body: new Node('body'), getElementById: id => id === 'compareFirstView' ? view : null,
+                querySelector: () => null, createElement: tag => new Node(tag), createTextNode: text => ({ textContent: text }) },
+            localStorage: { setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+            readStoredValue: (key, fallback) => storage.get(key) ?? fallback,
+            fetch: async () => ({ ok: true, json: async () => bank }),
+            setTimeout: fn => { retry = fn; return 1; }, clearTimeout() {},
+            Event: class {}, isSeatedRoomMember: () => true, partnerConnected: true,
+            console, showHomeView() {}, showToast() {}
+        });
+        vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
+        const flush = () => new Promise(resolve => setImmediate(resolve));
+        const click = label => {
+            const node = view.children.find(child => child.tag === 'button' && child.textContent === label);
+            if (!node) throw new Error(`${type}: missing ${label}`);
+            return node.onclick();
+        };
+        context.window.attachOpennessComparison();
+        await flush();
+        click(experience ? 'I have' : 'Yes');
+        await click('Submit answers');
+        await flush();
+        if (!view.children.some(node => node.textContent === 'Choose a different game')) throw new Error(`${type}: missing waiting options`);
+        const staleRetry = retry;
+        click('Start another round');
+        await flush();
+        await staleRetry();
+        if (view.children[0]?.textContent !== (experience ? 'Never Have I Ever' : 'Curious Together')) {
+            throw new Error(`${type}: a delayed results update replaced the new setup`);
+        }
+        values['compareFirst/sessions/current/answers/partner'] = experience ? 'H' : 'O';
+        context.window.attachOpennessComparison();
+        await flush();
+        await retry();
+        if (view.children[1]?.textContent !== 'Start another round'
+            || view.children[2]?.textContent !== 'Choose a different game') {
+            throw new Error(`${type}: results actions are not immediately visible`);
+        }
+        let chooserOpened = false;
+        context.window.openRoundGameChooser = () => { chooserOpened = true; };
+        click('Choose a different game');
+        if (!chooserOpened) throw new Error(`${type}: different-game action did not open the chooser`);
     }
 });
 const requiredTokens = [

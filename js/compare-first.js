@@ -297,6 +297,12 @@
             : `Have you ever ${question.prompt}?`;
     }
 
+    function appendNextRoundActions(view, experience, waiting = false) {
+        if (waiting) view.append(element('p', 'Your partner is still answering. Starting another game may require their approval.'));
+        view.append(button('Start another round', () => window.openCompareFirstSetup(experience), 'btn-primary'));
+        view.append(button('Choose a different game', () => window.openRoundGameChooser()));
+    }
+
     function results(view, questions, own, partner, type, sessionId, fromHistory = false) {
         const experience = ['experience', 'experience-v2', 'experience-v3', 'experience-v4'].includes(type);
         const answerLabels = experience ? experienceLabels : labels;
@@ -312,6 +318,8 @@
         };
         if (!experience && ['sexual-v3', 'sexual-v4', 'sexual-v5'].includes(type)) groups.splice(1, 0, 'Same role yes');
         view.replaceChildren(element('h2', experience ? 'Never Have I Ever results' : 'Curious Together results'));
+        appendNextRoundActions(view, experience);
+        window.scrollTo?.(0, 0);
         view.append(element('p', experience
             ? 'Past experiences are not consent or an indication of what anyone wants now. Respect a choice not to share, and only discuss what feels comfortable.'
             : 'Your answers are a starting point for conversation, not consent or an obligation. A “Not for me” is a boundary to respect; preferences can change.'));
@@ -373,10 +381,6 @@
         if (['sexual-v4', 'relationship-v2', 'experience-v2', 'sexual-v5', 'relationship-v3', 'experience-v3', 'experience-v4', 'custom-v1'].includes(type)) {
             view.append(button('Saved conversations', () => window.openSavedConversations()));
             view.append(button('Comparison history', () => window.openComparisonHistory()));
-        }
-        if (!fromHistory) {
-            view.append(button('Start another round', () => window.openCompareFirstSetup(experience), 'btn-primary'));
-            view.append(button('Choose a different game', () => window.openRoundGameChooser()));
         }
         view.append(button('Back to home', showHomeView));
     }
@@ -461,6 +465,7 @@
             if (fromHistory && !storedAnswer) throw new Error('You have not completed this round.');
             if (storedAnswer) {
                 view.append(element('p', 'You’re done · Waiting for your partner. Your answers stay private until both of you submit.'));
+                appendNextRoundActions(view, experience, true);
                 const marker = sessionRoom.child(`compareFirst/sessions/${sessionId}/submitted/${uid}`);
                 marker.once('value').then(snapshot => snapshot.val() === true ? null : marker.set(true)).catch(report);
                 view.append(button('Back to home', showHomeView));
@@ -484,6 +489,8 @@
                         localStorage.removeItem(key);
                         if (supportsFantasy) localStorage.removeItem(fantasyKey);
                         view.replaceChildren(element('h2', 'Answers submitted'), element('p', 'Waiting for your partner to finish. Your answers remain private until both of you submit.'));
+                        appendNextRoundActions(view, experience, true);
+                        window.scrollTo?.(0, 0);
                         view.append(button('Back to home', showHomeView));
                         if (markerError) report(markerError);
                         waitForPartner();
@@ -885,6 +892,8 @@
             document.getElementById('appNavConnect')?.click();
             return;
         }
+        generation += 1;
+        clearTimeout(retryTimer);
         showView();
         const view = document.getElementById('compareFirstView');
         if (experience) {
