@@ -248,6 +248,10 @@ async function main() {
         const hostForJoin = environment.authenticatedContext('joining-host').database();
         const partnerForJoin = environment.authenticatedContext('joining-partner').database();
         await assertSucceeds(set(ref(hostForJoin, `rooms/${joinRoomCode}/members/host`), 'joining-host'));
+        await assertSucceeds(update(ref(hostForJoin, `rooms/${joinRoomCode}`), {
+            adultRoom: false,
+            afterHoursRequested: false
+        }));
         await assertSucceeds(set(ref(hostForJoin, `rooms/${joinRoomCode}/gameMode`), 'guess-me'));
         await assertSucceeds(set(ref(partnerForJoin, `rooms/${joinRoomCode}/joinRequests/joining-partner`), {
             requesterUid: 'joining-partner',

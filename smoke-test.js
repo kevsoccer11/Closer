@@ -186,6 +186,8 @@ check('Adult room join requires individual self-attestation', async () => {
     let afterHours = false;
     let partnerSeat = null;
     let listener = null;
+    let choice = false;
+    const identityRequests = [];
     const permissions = [];
     const room = { child: path => ({
         once: async () => ({ val: () => path === 'members/host' ? 'host' : path === 'members/partner' ? partnerSeat : path === 'adultRoom' ? true : path === 'afterHoursRequested' ? afterHours : null }),
@@ -196,7 +198,10 @@ check('Adult room join requires individual self-attestation', async () => {
         window: { db: { ref: () => room }, firebase: { auth: () => ({ currentUser: { uid: 'guest' } }) }, roomRef: null },
         localStorage: { setItem() {} }, EXPLICIT_AGE_CONFIRMATION_KEY: 'age',
         confirm: () => confirmed,
-        promptRoomIdentity: async () => ({ name: 'Guest', icon: '⭐' }),
+        promptRoomIdentity: async (role, options) => {
+            identityRequests.push([role, options.askAfterHours]);
+            return { name: 'Guest', icon: '⭐', allowAfterHours: choice };
+        },
         savePlayerIdentity: () => {}, detachRoomAccessListeners: () => {}, updatePrivateShareUi: () => {},
         setPairStatus: () => {}, showJoinWaitBanner: () => {}, renderPairManagement: () => {},
         pendingJoinRequestRef: null, currentCard: null, joinRequestListener: null,
@@ -215,13 +220,43 @@ check('Adult room join requires individual self-attestation', async () => {
     await context.requestRoomAccess('abcdefghijklmnopqrstuv');
     if (writes.length !== 1 || writes[0].ageConfirmed !== true) throw new Error('confirmed join request was not recorded');
     afterHours = true;
-    let prompts = 0;
-    context.confirm = () => ++prompts === 1;
     await context.requestRoomAccess('abcdefghijklmnopqrstuv');
     partnerSeat = 'guest';
     listener({ val: () => ({ status: 'approved' }) });
     await new Promise(resolve => setImmediate(resolve));
-    if (prompts !== 2 || permissions.length) throw new Error('age confirmation was confused with After Hours permission');
+    if (!identityRequests.some(([role, asked]) => role === 'partner' && asked)
+        || permissions.length !== 1 || permissions[0] !== false) throw new Error('declined After Hours choice was not applied on joining');
+    choice = true;
+    await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+    if (permissions.at(-1) !== true) throw new Error('accepted After Hours choice was not applied on rejoining');
+});
+
+check('Room entry offers an optional After Hours choice', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('function promptRoomIdentity(');
+    const end = source.indexOf('\nasync function createRoom', start);
+    const nodes = Object.fromEntries(['roomIdentityModal', 'roomIdentityForm', 'roomIdentityName', 'roomIdentityIcon',
+        'roomIdentitySubmit', 'roomIdentityCancel', 'roomIdentityError', 'roomIdentityAfterHours',
+        'roomIdentityAllowAfterHours'].map(id => [id, {
+        value: '', checked: true, classList: { toggle(name, hidden) { this.hidden = hidden; } },
+        addEventListener() {}, removeEventListener() {}, focus() {}
+    }]));
+    const context = vm.createContext({
+        document: { getElementById: id => nodes[id] },
+        playerNames: { host: { name: 'Host', icon: '⭐' }, partner: { name: 'Guest', icon: '⭐' } },
+        PLAYER_ICONS: ['⭐'], PLAYER_ONE_NAME_KEY: 'one', PLAYER_TWO_NAME_KEY: 'two',
+        localStorage: { getItem: () => 'Guest' }, setModalOpen() {}
+    });
+    vm.runInContext(source.slice(start, end), context);
+    const pending = context.promptRoomIdentity('partner', { askAfterHours: true });
+    if (nodes.roomIdentityAfterHours.classList.hidden || nodes.roomIdentityAllowAfterHours.checked) throw new Error('choice was not visible and unchecked');
+    nodes.roomIdentityAllowAfterHours.checked = true;
+    nodes.roomIdentityForm.onsubmit({ preventDefault() {} });
+    if (!(await pending).allowAfterHours) throw new Error('selection was not returned');
+    const standard = context.promptRoomIdentity('host');
+    if (!nodes.roomIdentityAfterHours.classList.hidden || nodes.roomIdentityAllowAfterHours.checked) throw new Error('choice leaked into a standard room');
+    nodes.roomIdentityCancel.onclick();
+    if (await standard !== null) throw new Error('cancel did not abort room entry');
 });
 
 check('Simple play restores conversation filters when a switch is cancelled', async () => {
@@ -2206,7 +2241,7 @@ check('shared conversation starts only after the host syncs its first card', () 
     const rules = JSON.parse(fs.readFileSync('database.rules.json', 'utf8')).rules.rooms.$roomCode.activeCard;
     const start = logic.match(/async function applyRoundSelection\(selection[\s\S]*?\n}\n\nfunction openRoundBuilder/);
     const listener = logic.match(/activeCardSyncListener = snapshot => \{([\s\S]*?)\n    \};/);
-    const createRoom = logic.match(/async function createRoom\(\) \{([\s\S]*?)\n}\n\nasync function requestRoomAccess/);
+    const createRoom = logic.match(/async function createRoom\([^)]*\) \{([\s\S]*?)\n}\n\nasync function requestRoomAccess/);
     if (!start || !start[0].includes('await window.roomRef.child(\'activeCard\').set({')
         || !start[0].includes('sharedRoundStartedAt: Date.now()')
         || !start[0].includes('Could not start the shared conversation because room sync failed')

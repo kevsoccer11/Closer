@@ -812,7 +812,7 @@
     <!-- Project Scripts -->
     <script src="js/firebase-config.js?v=425"></script>
     <script src="js/app-state.js?v=425"></script>
-    <script src="js/app-logic.js?v=504"></script>
+    <script src="js/app-logic.js?v=505"></script>
     <script src="js/compare-first.js?v=519"></script>
     <script src="js/app.js?v=428"></script>
 
@@ -982,6 +982,10 @@
             <input id="roomIdentityName" type="text" maxlength="24" autocomplete="nickname" required aria-describedby="roomIdentityError">
             <label for="roomIdentityIcon">Your emoji</label>
             <select id="roomIdentityIcon"></select>
+            <div id="roomIdentityAfterHours" class="hidden">
+                <label><input id="roomIdentityAllowAfterHours" type="checkbox"> I am open to After Hours questions</label>
+                <p>Optional. Both players must allow these questions; you can change your choice in Connect at any time.</p>
+            </div>
             <p id="roomIdentityError" class="pair-status" role="alert" aria-live="assertive"></p>
             <button class="btn-primary" id="roomIdentitySubmit" type="submit" disabled>Continue</button>
             <button class="btn-secondary" id="roomIdentityCancel" type="button">Cancel</button>
