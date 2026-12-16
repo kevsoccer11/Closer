@@ -663,6 +663,8 @@ function showGameView() {
 }
 
 function closeIncomingRoomOverlays() {
+    const chooser = document.getElementById('roundGameChooserModal');
+    if (chooser && !chooser.classList.contains('hidden')) setModalOpen(chooser, false);
     if (window.currentRoomRole !== 'partner') return;
     if (document.getElementById('appDrawer')?.classList.contains('hidden') === false) closeDrawer();
     if (document.getElementById('roundBuilderModal')?.classList.contains('hidden') === false) closeRoundBuilder();
@@ -1595,6 +1597,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             completeCompareFirstRound();
             return;
         }
+        const completedCard = currentCard;
         currentCard = null;
         if (progressiveMode && progressivePhase === 'nonexplicit') {
             const prompt = document.getElementById('cardPrompt');
@@ -1696,6 +1699,22 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             return;
         }
     // Round is complete: clear saved game so "Continue" no longer shows.
+    if (sharedRoundFinished && !isRemoteUpdate && completedCard?.roundId && completedCard.deckRoundId) {
+        const completion = {
+            conversationComplete: true,
+            deckRoundId: completedCard.deckRoundId,
+            startedBy: window.firebase?.auth().currentUser?.uid || null,
+            played: roundStats.played,
+            passed: roundStats.passed
+        };
+        window.roomRef.child('activeCard').transaction(card =>
+            card?.roundId === completedCard.roundId && card.deckRoundId === completedCard.deckRoundId
+                ? completion : undefined
+        ).catch(error => {
+            console.error('Could not sync conversation completion:', error);
+            showToast('Could not sync the end of the round. Check your connection.');
+        });
+    }
     try { localStorage.removeItem('closer_unspent_deck'); localStorage.removeItem('closer_current_card'); } catch (e) {}
     const prompt = document.getElementById('cardPrompt');
     if (prompt) {
@@ -1728,6 +1747,11 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             showHomeView();
             openRoundBuilder();
         };
+        const chooseGame = document.createElement('button');
+        chooseGame.type = 'button';
+        chooseGame.className = 'btn-secondary';
+        chooseGame.textContent = 'Choose a different game';
+        chooseGame.onclick = openRoundGameChooser;
         const activePack = document.body.dataset.pack;
         const isCuratedPack = activePack && activePack !== 'escalation';
         if (isCuratedPack && getUnplayedPackCards().length >= PACK_MIN_REMAINING) {
@@ -1764,6 +1788,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
         } else {
             prompt.append(title, summary, savedNote, savedQuestions, again);
         }
+        prompt.append(chooseGame);
         if (getFilteredCards().length && !getFilteredCards().some(card => !playedCardIds.has(card.id))) {
             const replay = document.createElement('button');
             replay.type = 'button';
@@ -4880,6 +4905,18 @@ function connectToRoom(roomCode, role) {
             if (currentCard && gameVisible && !browseMode) resetLocalConversation('Your partner ended the conversation.');
             return;
         }
+        if (remoteCard.conversationComplete === true) {
+            sharedDeckRound = { id: remoteCard.deckRoundId, total: 0 };
+            unspentDeck = [];
+            roundStats = {
+                played: Number.isInteger(remoteCard.played) ? remoteCard.played : 0,
+                passed: Number.isInteger(remoteCard.passed) ? remoteCard.passed : 0
+            };
+            closeIncomingRoomOverlays();
+            showGameView();
+            drawNextCard(true, false);
+            return;
+        }
         if (remoteCard?.module === 'explicit') {
             waitingForExplicitConsent = true;
             if (!hasExplicitAgeConfirmation()) {
@@ -5250,6 +5287,26 @@ const simplePlayNames = {
     curious: 'Curious Together',
     experience: 'Never Have I Ever'
 };
+function openRoundGameChooser() {
+    setModalOpen(document.getElementById('roundGameChooserModal'), true);
+    document.querySelector('[data-round-game]')?.focus();
+}
+window.openRoundGameChooser = openRoundGameChooser;
+
+function closeRoundGameChooser() {
+    setModalOpen(document.getElementById('roundGameChooserModal'), false);
+}
+
+function chooseRoundGame(game) {
+    if (!Object.hasOwn(simplePlayNames, game)) {
+        showToast('Choose a valid game.');
+        return;
+    }
+    closeRoundGameChooser();
+    if (game === 'conversation') openRoundBuilder();
+    else if (game === 'guess-me') openGuessMeSetup();
+    else window.openCompareFirstSetup(game === 'experience');
+}
 let pendingSimplePlay = null;
 let simpleRoomLoadError = null;
 let simpleSetupDraft = null;
@@ -6360,7 +6417,24 @@ async function renderGuessMe(gm) {
         });
         const home = document.createElement('button'); home.className='btn-secondary'; home.textContent='Leave game';
         home.onclick = leaveGuessMeRoom;
-        card.append(replayPrompt, voteButtons, replayStatus, home);
+        const chooseGame = document.createElement('button');
+        chooseGame.type = 'button';
+        chooseGame.className = 'btn-secondary';
+        chooseGame.textContent = 'Choose a different game';
+        chooseGame.onclick = async () => {
+            if (myVote === 'yes' && partnerVote !== 'no') {
+                chooseGame.disabled = true;
+                try {
+                    await window.roomRef.child(`guessMe/replayVotes/${myRole}`).set('no');
+                } catch (error) {
+                    reportGuessMeError(error);
+                    chooseGame.disabled = false;
+                    return;
+                }
+            }
+            openRoundGameChooser();
+        };
+        card.append(replayPrompt, voteButtons, replayStatus, chooseGame, home);
         view.appendChild(card);
         if (isHost && replayVotes.host === 'yes' && replayVotes.partner === 'yes') {
             await startGuessMeReplay(gm);

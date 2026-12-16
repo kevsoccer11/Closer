@@ -1182,6 +1182,15 @@ check('Compare First completes each set and compares the final answer', async ()
                 sections.some(section => section.children[0].textContent === group)))) {
             throw new Error(`${type}: final answer was not correctly classified`);
         }
+        let nextType;
+        let chooserOpened = false;
+        context.window.openCompareFirstSetup = experience => { nextType = experience; };
+        context.window.openRoundGameChooser = () => { chooserOpened = true; };
+        click('Start another round');
+        click('Choose a different game');
+        if (nextType !== (type === 'experience') || !chooserOpened) {
+            throw new Error(`${type}: next-round options did not open the correct setup`);
+        }
     }
 });
 const requiredTokens = [
@@ -1675,6 +1684,7 @@ check('shared round skips do not repeat and alternating players finish the same 
     const deck = { id: 'round-1', ids: ['a', 'b', 'c'] };
     const payloads = [];
     const publishedDecks = [];
+    const completions = [];
     function player() {
         const values = new Map();
         const storage = {
@@ -1688,12 +1698,22 @@ check('shared round skips do not repeat and alternating players finish the same 
                     once: async () => ({ val: () => deck }),
                     set: async value => { publishedDecks.push(value); }
                 };
-                return { set: async value => { if (path === 'activeCard') payloads.push(value); } };
+                return {
+                    set: async value => { if (path === 'activeCard') payloads.push(value); },
+                    transaction: async update => {
+                        const current = payloads.at(-1);
+                        const value = update(current);
+                        if (value) completions.push(value);
+                        if (update({ ...current, roundId: 'newer-round' }) !== undefined) throw new Error('Completion replaced a newer round');
+                        return { committed: Boolean(value) };
+                    }
+                };
             }
         };
         const prompt = { style: {}, children: [], append(...items) { this.children.push(...items); }, set innerHTML(value) { this.children = []; } };
         const context = vm.createContext({
-            window: { localStorage: storage, sessionStorage: storage, roomRef },
+            window: { localStorage: storage, sessionStorage: storage, roomRef,
+                firebase: { auth: () => ({ currentUser: { uid: 'guest' } }) } },
             localStorage: storage, sessionStorage: storage,
             document: {
                 body: { dataset: {} },
@@ -1736,12 +1756,19 @@ check('shared round skips do not repeat and alternating players finish the same 
     host.advanceCard(false);
     if (payloads.at(-1).id !== 'a' || payloads.at(-1).deckIndex !== 3) throw new Error('switching players repeated or skipped a card');
     await guest.adoptSharedRoundDeck(payloads.at(-1));
-    vm.runInContext("currentCard = testCards[0]; warmUpEnabled = true; rebuildUnspentDeck = () => { throw new Error('shared round refilled'); };", guest);
+    guest.testLastCard = payloads.at(-1);
+    vm.runInContext("currentCard = testLastCard; warmUpEnabled = true; rebuildUnspentDeck = () => { throw new Error('shared round refilled'); };", guest);
     guest.advanceCard(true);
     if (vm.runInContext('currentCard !== null || unspentDeck.length !== 0', guest)) {
         throw new Error('shared round did not finish after the final pass');
     }
     if (payloads.map(card => card.id).join(',') !== 'c,b,a') throw new Error('shared cards repeated');
+    if (completions.length !== 1 || completions[0].conversationComplete !== true || completions[0].deckRoundId !== 'round-1'
+        || completions[0].startedBy !== 'guest') throw new Error('shared completion was not published');
+    if (!guest.testPrompt.children.some(element => element.textContent === 'Start new conversation')
+        || !guest.testPrompt.children.some(element => element.textContent === 'Choose a different game')) {
+        throw new Error('conversation completion is missing next-round choices');
+    }
     const replay = guest.testPrompt.children.find(element => element.textContent === 'Answer missed questions');
     if (!replay) throw new Error('missed-question replay is unavailable');
     await replay.onclick();
@@ -2305,7 +2332,7 @@ check('room guests follow shared starts and wait for their After Hours permissio
         const listeners = {};
         const nodes = {};
         for (const id of ['appDrawer', 'roundBuilderModal', 'guessMeSetupModal', 'simplePlayModal',
-            'simpleSetupModal', 'simpleRoomModal', 'simpleJoinModal', 'guessMeView']) {
+            'simpleSetupModal', 'simpleRoomModal', 'simpleJoinModal', 'roundGameChooserModal', 'guessMeView']) {
             const classes = new Set(id === 'guessMeView' ? ['hidden'] : []);
             nodes[id] = { classList: {
                 contains: name => classes.has(name),
@@ -2334,6 +2361,7 @@ check('room guests follow shared starts and wait for their After Hours permissio
             partnerConnected: false, currentRoomGameMode: null, currentRoomGameModeLoaded: false,
             simpleRoomLoadError: null, roomDisplayNames: {}, playerNames: {}, roomExplicitConsent: {},
             currentCard: null, browseMode: false, masterDatabase: [], lastSyncedAt: null,
+            sharedDeckRound: null, unspentDeck: [], roundStats: {},
             detachRoomAccessListeners: noop, startRoomPresence: noop, renderPresenceIndicator: noop,
             renderCard: card => events.push(`card:${card.id}`), adoptSharedRoundDeck: noop,
             setCardActionStatus: noop, updateSyncStatus: noop, attachPrivateRevealListener: noop,
@@ -2354,6 +2382,7 @@ check('room guests follow shared starts and wait for their After Hours permissio
             hideGuessMeView: () => nodes.guessMeView.classList.add('hidden'),
             showGuessMeView: () => { nodes.guessMeView.classList.remove('hidden'); events.push('guess'); },
             showHomeView: () => events.push('home'),
+            drawNextCard: (remote, sync) => events.push(`complete:${remote}:${sync}`),
             showGameView: () => { nodes.guessMeView.classList.add('hidden'); events.push('conversation'); }
         });
         vm.runInContext(helper + '\n' + connect, context);
@@ -2362,7 +2391,7 @@ check('room guests follow shared starts and wait for their After Hours permissio
             context, nodes, events,
             emit: (path, value) => listeners[path]({ val: () => value }),
             overlaysClosed: () => ['appDrawer', 'roundBuilderModal', 'guessMeSetupModal', 'simplePlayModal',
-                'simpleSetupModal', 'simpleRoomModal', 'simpleJoinModal'].every(id => nodes[id].classList.contains('hidden'))
+                'simpleSetupModal', 'simpleRoomModal', 'simpleJoinModal', 'roundGameChooserModal'].every(id => nodes[id].classList.contains('hidden'))
         };
     };
     const card = { id: 'first', module: 'spark', prompt: 'Question', sharedRoundStartedAt: 123, startedBy: 'host' };
@@ -2387,6 +2416,13 @@ check('room guests follow shared starts and wait for their After Hours permissio
     const guess = createDevice();
     guess.emit('gameMode', 'guess-me');
     if (!guess.events.includes('guess') || !guess.overlaysClosed()) throw new Error('You Get Me did not open for the guest');
+    const finished = createDevice();
+    finished.emit('gameMode', 'conversation');
+    finished.emit('activeCard', { conversationComplete: true, deckRoundId: 'deck', startedBy: 'host', played: 5, passed: 1 });
+    if (!finished.events.includes('complete:true:false') || !finished.overlaysClosed()
+        || finished.context.roundStats.played !== 5 || finished.context.roundStats.passed !== 1) {
+        throw new Error('Guest did not see the shared conversation completion');
+    }
 
     const adult = createDevice();
     adult.emit('gameMode', 'conversation');
@@ -2454,6 +2490,56 @@ check('You Get Me starts and replays bring the guest back without interrupting o
     context.currentRoomGameMode = 'conversation';
     status('playing');
     if (openings !== 3) throw new Error('An inactive You Get Me game interrupted another mode');
+});
+
+check('round-end chooser opens each game setup without leaving the room', () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const helper = source.slice(source.indexOf('function openRoundGameChooser()'), source.indexOf('\nlet pendingSimplePlay'));
+    const events = [];
+    const modal = {};
+    const context = vm.createContext({
+        window: { roomRef: {}, openCompareFirstSetup: experience => events.push(experience ? 'experience' : 'curious') },
+        document: { getElementById: () => modal, querySelector: () => ({ focus() {} }) },
+        setModalOpen: (node, open) => events.push(open ? 'open' : 'close'),
+        simplePlayNames: { conversation: '', 'guess-me': '', curious: '', experience: '' },
+        openRoundBuilder: () => events.push('conversation'),
+        openGuessMeSetup: () => events.push('guess-me'),
+        showToast: message => events.push(message)
+    });
+    vm.runInContext(helper, context);
+    context.openRoundGameChooser();
+    for (const game of ['conversation', 'guess-me', 'curious', 'experience']) context.chooseRoundGame(game);
+    if (events.join(',') !== 'open,close,conversation,close,guess-me,close,curious,close,experience' || !context.window.roomRef) {
+        throw new Error('chooser did not route to the selected setup in the existing room');
+    }
+});
+
+check('You Get Me game chooser withdraws a pending replay vote', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('        const replayVotes = gm.replayVotes || {};');
+    const end = source.indexOf('        view.appendChild(card);', start);
+    const fragment = source.slice(start, end);
+    const writes = [];
+    let opened = 0;
+    const createNode = () => ({
+        children: [], append(...children) { this.children.push(...children); },
+        appendChild(child) { this.children.push(child); }, setAttribute() {}
+    });
+    const card = createNode();
+    const context = vm.createContext({
+        gm: { replayVotes: { partner: 'yes' } }, isHost: false, card,
+        document: { createElement: createNode },
+        window: { roomRef: { child: path => ({ set: async value => writes.push([path, value]) }) } },
+        leaveGuessMeRoom() {}, reportGuessMeError: error => { throw error; },
+        openRoundGameChooser: () => { opened++; }
+    });
+    vm.runInContext(fragment, context);
+    const chooser = card.children.find(node => node.textContent === 'Choose a different game');
+    if (!chooser) throw new Error('game chooser is missing');
+    await chooser.onclick();
+    if (opened !== 1 || writes.length !== 1 || writes[0][0] !== 'guessMe/replayVotes/partner' || writes[0][1] !== 'no') {
+        throw new Error('pending replay vote was not withdrawn before selecting another game');
+    }
 });
 
 check('shared conversation starts only after the host syncs its first card', () => {

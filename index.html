@@ -812,9 +812,9 @@
     <!-- Project Scripts -->
     <script src="js/firebase-config.js?v=425"></script>
     <script src="js/app-state.js?v=425"></script>
-    <script src="js/app-logic.js?v=508"></script>
-    <script src="js/compare-first.js?v=520"></script>
-    <script src="js/app.js?v=428"></script>
+    <script src="js/app-logic.js?v=509"></script>
+    <script src="js/compare-first.js?v=521"></script>
+    <script src="js/app.js?v=429"></script>
 
     <script>
         if ('serviceWorker' in navigator) {
@@ -860,6 +860,21 @@
             });
         }
     </script>
+<div class="modal-overlay hidden" id="roundGameChooserModal">
+    <section class="modal-card simple-play-card" role="dialog" aria-modal="true" aria-labelledby="roundGameChooserTitle">
+        <div class="round-builder-heading">
+            <h2 id="roundGameChooserTitle">Choose a game</h2>
+            <button class="icon-btn" id="closeRoundGameChooserBtn" type="button" aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <p>Choose a game to set up your next round.</p>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <button class="btn-primary" type="button" data-round-game="conversation">Conversation cards</button>
+            <button class="btn-secondary" type="button" data-round-game="guess-me">You Get Me</button>
+            <button class="btn-secondary" type="button" data-round-game="curious">Curious Together</button>
+            <button class="btn-secondary" type="button" data-round-game="experience">Never Have I Ever</button>
+        </div>
+    </section>
+</div>
 <!-- Play mode modal -->
 <div class="modal-overlay hidden" id="simplePlayModal">
     <section class="modal-card simple-play-card" role="dialog" aria-modal="true" aria-labelledby="simplePlayTitle">

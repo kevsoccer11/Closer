@@ -374,6 +374,10 @@
             view.append(button('Saved conversations', () => window.openSavedConversations()));
             view.append(button('Comparison history', () => window.openComparisonHistory()));
         }
+        if (!fromHistory) {
+            view.append(button('Start another round', () => window.openCompareFirstSetup(experience), 'btn-primary'));
+            view.append(button('Choose a different game', () => window.openRoundGameChooser()));
+        }
         view.append(button('Back to home', showHomeView));
     }
 

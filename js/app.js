@@ -31,6 +31,10 @@ document.addEventListener('DOMContentLoaded', () => {
     applyTheme();
 
     document.getElementById('simplePlayBtn')?.addEventListener('click', openSimplePlay);
+    document.getElementById('closeRoundGameChooserBtn')?.addEventListener('click', closeRoundGameChooser);
+    document.querySelectorAll('[data-round-game]').forEach(button => {
+        button.addEventListener('click', () => chooseRoundGame(button.dataset.roundGame));
+    });
     document.getElementById('simplePlayContinueBtn')?.addEventListener('click', continueSimplePlay);
     document.getElementById('simpleSetupContinueBtn')?.addEventListener('click', saveSimpleSetup);
     document.getElementById('simpleSetupBackBtn')?.addEventListener('click', closeSimpleSetup);
