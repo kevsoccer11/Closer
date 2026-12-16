@@ -31,6 +31,7 @@
     }
 
     function showIncomingSession() {
+        window.closeIncomingRoomOverlays?.();
         if (document.getElementById('appDrawer')?.classList.contains('hidden') === false) closeDrawer();
         if (document.getElementById('roundBuilderModal')?.classList.contains('hidden') === false) closeRoundBuilder();
         if (document.getElementById('guessMeSetupModal')?.classList.contains('hidden') === false) closeGuessMeSetup();

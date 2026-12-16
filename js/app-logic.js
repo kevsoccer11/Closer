@@ -662,6 +662,18 @@ function showGameView() {
     if (!document.querySelector('.modal-overlay:not(.hidden)')) window.scrollTo(0, 0);
 }
 
+function closeIncomingRoomOverlays() {
+    if (window.currentRoomRole !== 'partner') return;
+    if (document.getElementById('appDrawer')?.classList.contains('hidden') === false) closeDrawer();
+    if (document.getElementById('roundBuilderModal')?.classList.contains('hidden') === false) closeRoundBuilder();
+    if (document.getElementById('guessMeSetupModal')?.classList.contains('hidden') === false) closeGuessMeSetup();
+    ['simplePlayModal', 'simpleSetupModal', 'simpleRoomModal', 'simpleJoinModal'].forEach(id => {
+        const modal = document.getElementById(id);
+        if (modal && !modal.classList.contains('hidden')) setModalOpen(modal, false);
+    });
+}
+window.closeIncomingRoomOverlays = closeIncomingRoomOverlays;
+
 function setActiveNavigationView(view) {
     document.querySelectorAll('.app-bottom-nav [data-view]').forEach(button => {
         const active = button.dataset.view === view;
@@ -779,11 +791,23 @@ async function refreshGuessMeState() {
 function attachGuessMeListener() {
     if (!window.roomRef) return;
     detachGuessMeListener();
+    let previousStatus = null;
     const paths = [
         'status', 'length', 'vibe', 'question', 'submissionStatus', 'currentIndex',
         'hostReady', 'partnerReady', 'scores', 'replayVotes'
     ];
-    guessMeListener = () => { refreshGuessMeState(); };
+    guessMeListener = snapshot => {
+        if (snapshot.key === 'status') {
+            const status = snapshot.val();
+            if (window.currentRoomRole === 'partner' && currentRoomGameMode === 'guess-me'
+                && status !== previousStatus && (status === 'lobby' || status === 'playing')) {
+                closeIncomingRoomOverlays();
+                showGuessMeView();
+            }
+            previousStatus = status;
+        }
+        refreshGuessMeState();
+    };
     guessMeListenerRefs = paths.map(path => window.roomRef.child(`guessMe/${path}`));
     guessMeListenerRefs.forEach(ref => ref.on('value', guessMeListener, error => {
         reportGuessMeError(error);
@@ -4842,7 +4866,13 @@ function connectToRoom(roomCode, role) {
     }
 
     let sharedRoundStartedBeforeModeLoaded = false;
+    let latestActiveCardSnapshot = null;
+    let waitingForExplicitConsent = false;
+    let explicitConsentLoaded = false;
+    const connectedRoom = window.roomRef;
     activeCardSyncListener = snapshot => {
+        latestActiveCardSnapshot = snapshot;
+        waitingForExplicitConsent = false;
         if (currentRoomGameMode === 'compare-first') return;
         let remoteCard = snapshot.val();
         if (!remoteCard) {
@@ -4851,20 +4881,26 @@ function connectToRoom(roomCode, role) {
             return;
         }
         if (remoteCard?.module === 'explicit') {
+            waitingForExplicitConsent = true;
             if (!hasExplicitAgeConfirmation()) {
                 showToast('Your partner started an After Hours card. Confirm you are 18+ in Allow After Hours to see it.');
                 return;
             }
             if (roomExplicitConsent[role] !== true) {
-                showToast('Your partner started an After Hours card. Tap Allow After Hours in the Room panel to see it.');
+                if (explicitConsentLoaded) showToast('Your partner started an After Hours card. Tap Allow After Hours in the Room panel to see it.');
                 return;
             }
+            waitingForExplicitConsent = false;
             if (!remoteCard.prompt) {
                 const findLocal = () => masterDatabase.find(item => item.id === remoteCard.id && item.module === 'explicit');
                 if (!findLocal()) {
                     if (!snapshot.__retried) {
                         showToast('Loading your partner\'s card…');
-                        loadExplicitCards().then(() => activeCardSyncListener({ val: () => snapshot.val(), __retried: true }));
+                        loadExplicitCards().then(loaded => {
+                            if (window.roomRef !== connectedRoom || latestActiveCardSnapshot !== snapshot) return;
+                            if (!loaded) showToast('Could not load that card. Refresh the app and try again.');
+                            else activeCardSyncListener({ val: () => snapshot.val(), __retried: true });
+                        });
                     } else {
                         showToast('Could not load that card. Refresh the app and try again.');
                     }
@@ -4890,7 +4926,10 @@ function connectToRoom(roomCode, role) {
         }
         if (startedByOther && Number.isFinite(remoteCard?.sharedRoundStartedAt)) {
             if (currentRoomGameModeLoaded) {
-                if (currentRoomGameMode !== 'guess-me' && (role === 'partner' || isNewRemoteCard)) showGameView();
+                if (currentRoomGameMode !== 'guess-me' && (role === 'partner' || isNewRemoteCard)) {
+                    closeIncomingRoomOverlays();
+                    showGameView();
+                }
             } else {
                 sharedRoundStartedBeforeModeLoaded = true;
             }
@@ -4907,7 +4946,12 @@ function connectToRoom(roomCode, role) {
     roomExplicitConsent = {};
     explicitConsentListener = snapshot => {
         roomExplicitConsent = snapshot.val() || {};
+        explicitConsentLoaded = true;
         renderPairManagement();
+        if (waitingForExplicitConsent && latestActiveCardSnapshot) {
+            waitingForExplicitConsent = false;
+            activeCardSyncListener(latestActiveCardSnapshot);
+        }
     };
     window.roomRef.child('explicitConsent').on('value', explicitConsentListener, error => console.error('Could not load After Hours consent:', error));
 
@@ -4948,6 +4992,7 @@ function connectToRoom(roomCode, role) {
             window.detachOpennessComparison();
             sharedRoundStartedBeforeModeLoaded = false;
             closeGuessMeSetup();
+            closeIncomingRoomOverlays();
             showGuessMeView();
             attachGuessMeListener();
         } else {
@@ -4957,8 +5002,12 @@ function connectToRoom(roomCode, role) {
                 hideGuessMeView();
                 if (!sharedRoundStartedBeforeModeLoaded) showHomeView();
             }
+            if (latestActiveCardSnapshot && !sharedRoundStartedBeforeModeLoaded) {
+                activeCardSyncListener(latestActiveCardSnapshot);
+            }
             if (sharedRoundStartedBeforeModeLoaded) {
                 sharedRoundStartedBeforeModeLoaded = false;
+                closeIncomingRoomOverlays();
                 showGameView();
             }
         }
@@ -4970,6 +5019,7 @@ function connectToRoom(roomCode, role) {
         currentRoomGameModeLoaded = true;
         if (sharedRoundStartedBeforeModeLoaded) {
             sharedRoundStartedBeforeModeLoaded = false;
+            closeIncomingRoomOverlays();
             showGameView();
         }
         setPairStatus(`Could not load room details: ${error.message}`);
@@ -4997,8 +5047,8 @@ function generateRoomCode() {
     return encodeBase64Url(bytes);
 }
 
-// Resolves with the player's identity and optional After Hours choice, or null if cancelled.
-function promptRoomIdentity(role, { askAfterHours = false } = {}) {
+// Resolves with the player's identity, or null if cancelled.
+function promptRoomIdentity(role) {
     const index = role === 'host' ? 0 : 1;
     const modal = document.getElementById('roomIdentityModal');
     const form = document.getElementById('roomIdentityForm');
@@ -5007,12 +5057,7 @@ function promptRoomIdentity(role, { askAfterHours = false } = {}) {
     const submit = document.getElementById('roomIdentitySubmit');
     const cancel = document.getElementById('roomIdentityCancel');
     const error = document.getElementById('roomIdentityError');
-    const afterHours = document.getElementById('roomIdentityAfterHours');
-    const allowAfterHours = document.getElementById('roomIdentityAllowAfterHours');
-    if (askAfterHours && (!modal || !form || !afterHours || !allowAfterHours)) throw new Error('After Hours selection is unavailable. Reload the app and try again.');
     if (!modal || !form) return Promise.resolve({ name: playerNames[role]?.name || `Player ${index + 1}`, icon: playerNames[role]?.icon || PLAYER_ICONS[index] });
-    afterHours?.classList.toggle('hidden', !askAfterHours);
-    if (allowAfterHours) allowAfterHours.checked = false;
     const clean = value => value.trim().replace(/\s+/g, ' ').slice(0, 24);
     iconSelect.innerHTML = PLAYER_ICONS.map(icon => `<option value="${icon}">${icon}</option>`).join('');
     const savedName = localStorage.getItem(`${index === 0 ? PLAYER_ONE_NAME_KEY : PLAYER_TWO_NAME_KEY}_name`) || '';
@@ -5039,7 +5084,7 @@ function promptRoomIdentity(role, { askAfterHours = false } = {}) {
                 error.textContent = 'Please enter your name to continue. It is required.';
                 return;
             }
-            finish({ name, icon: iconSelect.value, allowAfterHours: askAfterHours && allowAfterHours.checked });
+            finish({ name, icon: iconSelect.value });
         };
         cancel.onclick = () => finish(null);
     });
@@ -5078,10 +5123,6 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
     ]);
     if (!hostSnapshot.val()) throw new Error('That room does not exist or is unavailable.');
     const adultRoom = adultSnapshot.val() === true;
-    if (adultRoom && !confirm('This room is for adults 18 and older. Confirm that you are at least 18 to join. This is self-attestation, not identity verification.')) {
-        throw new Error('You must confirm that you are 18 or older to join this room.');
-    }
-    if (adultRoom) localStorage.setItem(EXPLICIT_AGE_CONFIRMATION_KEY, 'true');
     const askAfterHours = afterHoursSnapshot.val() === true;
     if (hostSnapshot.val() === user.uid) {
         if (expectedGameMode) {
@@ -5092,15 +5133,24 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
         renderPairManagement();
         return;
     }
+    if (adultRoom) {
+        const message = askAfterHours
+            ? 'This room includes After Hours questions. By continuing, you confirm that you are 18 or older and allow After Hours questions in this room. This is age self-attestation, not identity verification. You can turn off After Hours in Connect at any time.'
+            : 'This room is for adults 18 and older. Confirm that you are at least 18 to join. This is self-attestation, not identity verification.';
+        if (!confirm(message)) {
+            throw new Error(askAfterHours
+                ? 'You must confirm you are 18 or older and allow After Hours questions to join this room.'
+                : 'You must confirm that you are 18 or older to join this room.');
+        }
+        localStorage.setItem(EXPLICIT_AGE_CONFIRMATION_KEY, 'true');
+    }
     if (partnerSnapshot.val() === user.uid) {
         if (expectedGameMode) {
             const mode = await roomRef.child('gameMode').once('value');
             if (mode.val() !== expectedGameMode) throw new Error('That room is not set up for You Get Me.');
         }
-        const identity = askAfterHours ? await promptRoomIdentity('partner', { askAfterHours }) : null;
-        if (askAfterHours && !identity) throw new Error('Room entry was cancelled.');
         connectToRoom(roomCode, 'partner');
-        if (askAfterHours) await setExplicitConsent(identity.allowAfterHours);
+        if (askAfterHours) await setExplicitConsent(true);
         renderPairManagement();
         return;
     }
@@ -5114,7 +5164,7 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
         if (claimed.exists() && claimed.val() !== user.uid) throw new Error('This invite link has already been used. Ask your partner for a new one.');
     }
 
-    const identity = await promptRoomIdentity('partner', { askAfterHours });
+    const identity = await promptRoomIdentity('partner');
     if (!identity) throw new Error('A name is required to join a room.');
     savePlayerIdentity(1, identity.name, identity.icon);
 
@@ -5171,7 +5221,7 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
                     return;
                 }
                 connectToRoom(roomCode, 'partner');
-                if (askAfterHours) await setExplicitConsent(identity.allowAfterHours);
+                if (askAfterHours) await setExplicitConsent(true);
                 if (expectedGameMode && gameModeSnapshot.val() !== expectedGameMode) {
                     closeGuessMeSetup();
                     showHomeView();

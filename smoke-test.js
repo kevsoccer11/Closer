@@ -200,32 +200,30 @@ check('Simple play creates a private room and routes all four games', async () =
     }
 });
 
-check('Adult room join requires individual self-attestation', async () => {
+check('Adult room join combines age and After Hours confirmation', async () => {
     const source = fs.readFileSync('js/app-logic.js', 'utf8');
     const start = source.indexOf('async function requestRoomAccess(');
     const end = source.indexOf('\n\nconst simplePlayNames', start);
     const writes = [];
     let confirmed = false;
+    let adultRoom = true;
     let afterHours = false;
     let partnerSeat = null;
     let listener = null;
-    let choice = false;
     let uid = 'guest';
-    const identityRequests = [];
+    const confirmations = [];
     const permissions = [];
+    const ages = [];
     const room = { child: path => ({
-        once: async () => ({ val: () => path === 'members/host' ? 'host' : path === 'members/partner' ? partnerSeat : path === 'adultRoom' ? true : path === 'afterHoursRequested' ? afterHours : null }),
+        once: async () => ({ val: () => path === 'members/host' ? 'host' : path === 'members/partner' ? partnerSeat : path === 'adultRoom' ? adultRoom : path === 'afterHoursRequested' ? afterHours : null }),
         set: async value => writes.push(value),
         on: (event, handler) => { listener = handler; }
     }) };
     const context = vm.createContext({
         window: { db: { ref: () => room }, firebase: { auth: () => ({ currentUser: { uid } }) }, roomRef: null },
-        localStorage: { setItem() {} }, EXPLICIT_AGE_CONFIRMATION_KEY: 'age',
-        confirm: () => confirmed,
-        promptRoomIdentity: async (role, options) => {
-            identityRequests.push([role, options.askAfterHours]);
-            return { name: 'Guest', icon: '⭐', allowAfterHours: choice };
-        },
+        localStorage: { setItem: (key, value) => ages.push([key, value]) }, EXPLICIT_AGE_CONFIRMATION_KEY: 'age',
+        confirm: message => { confirmations.push(message); return confirmed; },
+        promptRoomIdentity: async () => ({ name: 'Guest', icon: '⭐' }),
         savePlayerIdentity: () => {}, detachRoomAccessListeners: () => {}, updatePrivateShareUi: () => {},
         setPairStatus: () => {}, showJoinWaitBanner: () => {}, renderPairManagement: () => {},
         pendingJoinRequestRef: null, currentCard: null, joinRequestListener: null,
@@ -244,31 +242,50 @@ check('Adult room join requires individual self-attestation', async () => {
     await context.requestRoomAccess('abcdefghijklmnopqrstuv');
     if (writes.length !== 1 || writes[0].ageConfirmed !== true) throw new Error('confirmed join request was not recorded');
     afterHours = true;
+    confirmed = false;
+    try {
+        await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+        throw new Error('declined After Hours confirmation was accepted');
+    } catch (error) {
+        if (!error.message.includes('allow After Hours')) throw error;
+    }
+    if (writes.length !== 1 || permissions.length || ages.length !== 1) throw new Error('declined confirmation changed room permission');
+    confirmed = true;
+    const before = confirmations.length;
     await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+    if (confirmations.length !== before + 1 || !confirmations.at(-1).includes('18 or older')
+        || !confirmations.at(-1).includes('allow After Hours')) throw new Error('age and After Hours were not confirmed together');
     partnerSeat = 'guest';
     listener({ val: () => ({ status: 'approved' }) });
     await new Promise(resolve => setImmediate(resolve));
-    if (!identityRequests.some(([role, asked]) => role === 'partner' && asked)
-        || permissions.length !== 1 || permissions[0] !== false) throw new Error('declined After Hours choice was not applied on joining');
-    choice = true;
+    if (permissions.length !== 1 || permissions[0] !== true || writes.at(-1).ageConfirmed !== true) {
+        throw new Error('combined confirmation was not applied on approval');
+    }
     await context.requestRoomAccess('abcdefghijklmnopqrstuv');
     if (permissions.at(-1) !== true) throw new Error('accepted After Hours choice was not applied on rejoining');
     uid = 'host';
-    const requestCount = identityRequests.length;
+    const confirmationCount = confirmations.length;
     const permissionCount = permissions.length;
     await context.requestRoomAccess('abcdefghijklmnopqrstuv');
-    if (identityRequests.length !== requestCount || permissions.length !== permissionCount) {
+    if (confirmations.length !== confirmationCount || permissions.length !== permissionCount) {
         throw new Error('host rejoining was asked again or had a previous choice overwritten');
+    }
+    uid = 'guest';
+    adultRoom = false;
+    afterHours = false;
+    partnerSeat = null;
+    await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+    if (confirmations.length !== confirmationCount || permissions.length !== permissionCount || writes.at(-1).ageConfirmed !== undefined) {
+        throw new Error('ordinary room entry requested adult confirmation or changed permission');
     }
 });
 
-check('Room entry offers an optional After Hours choice', async () => {
+check('Room identity form collects a name and supports cancellation', async () => {
     const source = fs.readFileSync('js/app-logic.js', 'utf8');
     const start = source.indexOf('function promptRoomIdentity(');
     const end = source.indexOf('\nasync function createRoom', start);
     const nodes = Object.fromEntries(['roomIdentityModal', 'roomIdentityForm', 'roomIdentityName', 'roomIdentityIcon',
-        'roomIdentitySubmit', 'roomIdentityCancel', 'roomIdentityError', 'roomIdentityAfterHours',
-        'roomIdentityAllowAfterHours'].map(id => [id, {
+        'roomIdentitySubmit', 'roomIdentityCancel', 'roomIdentityError'].map(id => [id, {
         value: '', checked: true, classList: { toggle(name, hidden) { this.hidden = hidden; } },
         addEventListener() {}, removeEventListener() {}, focus() {}
     }]));
@@ -279,13 +296,10 @@ check('Room entry offers an optional After Hours choice', async () => {
         localStorage: { getItem: () => 'Guest' }, setModalOpen() {}
     });
     vm.runInContext(source.slice(start, end), context);
-    const pending = context.promptRoomIdentity('partner', { askAfterHours: true });
-    if (nodes.roomIdentityAfterHours.classList.hidden || nodes.roomIdentityAllowAfterHours.checked) throw new Error('choice was not visible and unchecked');
-    nodes.roomIdentityAllowAfterHours.checked = true;
+    const pending = context.promptRoomIdentity('partner');
     nodes.roomIdentityForm.onsubmit({ preventDefault() {} });
-    if (!(await pending).allowAfterHours) throw new Error('selection was not returned');
+    if ((await pending).name !== 'Guest') throw new Error('identity was not returned');
     const standard = context.promptRoomIdentity('host');
-    if (!nodes.roomIdentityAfterHours.classList.hidden || nodes.roomIdentityAllowAfterHours.checked) throw new Error('choice leaked into a standard room');
     nodes.roomIdentityCancel.onclick();
     if (await standard !== null) throw new Error('cancel did not abort room entry');
 });
@@ -491,7 +505,8 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             appDrawer: new Node('drawer'),
             drawerOverlay: new Node('overlay'),
             roundBuilderModal: new Node('modal', true),
-            guessMeSetupModal: new Node('modal', true)
+            guessMeSetupModal: new Node('modal', true),
+            simpleRoomModal: new Node('modal', true)
         };
         const context = vm.createContext({
             window: { roomRef: room, currentRoomRole: role, firebase: { auth: () => ({ currentUser: { uid: role } }) } },
@@ -508,6 +523,7 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             closeDrawer: () => { nodes.appDrawer.classList.add('hidden'); nodes.drawerOverlay.classList.add('hidden'); },
             closeRoundBuilder: () => nodes.roundBuilderModal.classList.add('hidden'),
             closeGuessMeSetup: () => nodes.guessMeSetupModal.classList.add('hidden'),
+            setModalOpen: (node, open) => node.classList[open ? 'remove' : 'add']('hidden'),
             isSeatedRoomMember: () => true,
             partnerConnected: true,
             confirmRoomSwitch: async () => true,
@@ -515,6 +531,8 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             Event: class { constructor(type) { this.type = type; } },
             setTimeout, clearTimeout, console, showHomeView() {}, showToast() {}
         });
+        const logic = fs.readFileSync('js/app-logic.js', 'utf8');
+        vm.runInContext(logic.slice(logic.indexOf('function closeIncomingRoomOverlays()'), logic.indexOf('\nfunction setActiveNavigationView')), context);
         vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
         room.child('gameMode').on('value', snapshot => {
             if (snapshot.val() === 'compare-first') context.window.attachOpennessComparison();
@@ -541,6 +559,7 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             nodes.appDrawer.classList.remove('hidden');
             nodes.drawerOverlay.classList.remove('hidden');
         }
+        devices[1].nodes.simpleRoomModal.classList.remove('hidden');
         devices[0].context.window.openCompareFirstSetup(true);
         const categoryLabels = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'fieldset').children.slice(1);
         const categoryInputs = categoryLabels.map(label => label.children[0]);
@@ -590,6 +609,7 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
         const prompts = [];
         for (const { nodes } of devices) {
             if (!nodes.appDrawer.classList.contains('hidden') || !nodes.drawerOverlay.classList.contains('hidden')
+                || !nodes.simpleRoomModal.classList.contains('hidden')
                 || nodes.compareFirstView.classList.contains('hidden')
                 || !nodes.compareFirstView.children.some(node => node.textContent?.startsWith(`Question 1 of ${length.value}`))) {
                 throw new Error(`comparison round ${round + 1} did not open on both devices`);
@@ -601,6 +621,16 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             }
         }
         if (!prompts[0] || prompts[0] !== prompts[1]) throw new Error('shared seeded selection differs between devices');
+    }
+    devices[1].nodes.simpleRoomModal.classList.remove('hidden');
+    devices[0].context.window.openCompareFirstSetup(false, { count: 3, questionSet: 'relationship' });
+    const startCurious = devices[0].nodes.compareFirstView.children.find(node => node.textContent === 'Start Life Together');
+    await startCurious.onclick();
+    await flush();
+    if (!devices[1].nodes.simpleRoomModal.classList.contains('hidden')
+        || devices[1].nodes.compareFirstView.classList.contains('hidden')
+        || !devices[1].nodes.compareFirstView.children.some(node => node.textContent?.startsWith('Question 1 of 3'))) {
+        throw new Error('Curious Together did not open for the guest');
     }
     devices.forEach(({ context }) => context.window.detachOpennessComparison());
 });
@@ -2267,6 +2297,165 @@ check('approved private rooms direct the host to choose a pack', () => {
     }
 });
 
+check('room guests follow shared starts and wait for their After Hours permission', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const helper = source.slice(source.indexOf('function closeIncomingRoomOverlays()'), source.indexOf('\nfunction setActiveNavigationView'));
+    const connect = source.slice(source.indexOf('function connectToRoom('), source.indexOf('\nfunction generateRoomCode()'));
+    const createDevice = (role = 'partner') => {
+        const listeners = {};
+        const nodes = {};
+        for (const id of ['appDrawer', 'roundBuilderModal', 'guessMeSetupModal', 'simplePlayModal',
+            'simpleSetupModal', 'simpleRoomModal', 'simpleJoinModal', 'guessMeView']) {
+            const classes = new Set(id === 'guessMeView' ? ['hidden'] : []);
+            nodes[id] = { classList: {
+                contains: name => classes.has(name),
+                add: name => classes.add(name),
+                remove: name => classes.delete(name)
+            } };
+        }
+        const room = { child: path => ({
+            on: (event, callback) => { listeners[path] = callback; },
+            once: async () => ({ exists: () => true }),
+            set: async () => {}
+        }) };
+        const events = [];
+        const noop = () => {};
+        const context = vm.createContext({
+            console, Date, localStorage: { setItem: noop },
+            window: {
+                db: { ref: () => room }, firebase: { auth: () => ({ currentUser: { uid: role } }) },
+                detachOpennessComparison: noop,
+                attachOpennessComparison: () => { context.closeIncomingRoomOverlays(); events.push('comparison'); }
+            },
+            document: {
+                getElementById: id => nodes[id] || null,
+                querySelector: () => null
+            },
+            partnerConnected: false, currentRoomGameMode: null, currentRoomGameModeLoaded: false,
+            simpleRoomLoadError: null, roomDisplayNames: {}, playerNames: {}, roomExplicitConsent: {},
+            currentCard: null, browseMode: false, masterDatabase: [], lastSyncedAt: null,
+            detachRoomAccessListeners: noop, startRoomPresence: noop, renderPresenceIndicator: noop,
+            renderCard: card => events.push(`card:${card.id}`), adoptSharedRoundDeck: noop,
+            setCardActionStatus: noop, updateSyncStatus: noop, attachPrivateRevealListener: noop,
+            attachPartnerCardListener: noop, renderSwitchRequestBanner: noop, renderPairManagement: noop,
+            attachGuessMeRequestListener: noop, updatePrivateShareUi: noop, renderWildRevealEntries: noop,
+            updateConnectionStatus: noop, loadPlayedCardsFromRoom: noop, detachGuessMeListener: noop,
+            attachGuessMeListener: noop, resetLocalConversation: noop, renderSimpleRoom: noop,
+            setPairStatus: noop, showToast: message => events.push(`toast:${message}`),
+            hasExplicitAgeConfirmation: () => true,
+            loadExplicitCards: async () => {
+                context.masterDatabase.push({ id: 'adult', module: 'explicit', prompt: 'Private prompt' });
+                return true;
+            },
+            closeDrawer: () => nodes.appDrawer.classList.add('hidden'),
+            closeRoundBuilder: () => nodes.roundBuilderModal.classList.add('hidden'),
+            closeGuessMeSetup: () => nodes.guessMeSetupModal.classList.add('hidden'),
+            setModalOpen: (node, open) => node.classList[open ? 'remove' : 'add']('hidden'),
+            hideGuessMeView: () => nodes.guessMeView.classList.add('hidden'),
+            showGuessMeView: () => { nodes.guessMeView.classList.remove('hidden'); events.push('guess'); },
+            showHomeView: () => events.push('home'),
+            showGameView: () => { nodes.guessMeView.classList.add('hidden'); events.push('conversation'); }
+        });
+        vm.runInContext(helper + '\n' + connect, context);
+        context.connectToRoom('room', role);
+        return {
+            context, nodes, events,
+            emit: (path, value) => listeners[path]({ val: () => value }),
+            overlaysClosed: () => ['appDrawer', 'roundBuilderModal', 'guessMeSetupModal', 'simplePlayModal',
+                'simpleSetupModal', 'simpleRoomModal', 'simpleJoinModal'].every(id => nodes[id].classList.contains('hidden'))
+        };
+    };
+    const card = { id: 'first', module: 'spark', prompt: 'Question', sharedRoundStartedAt: 123, startedBy: 'host' };
+    for (const order of ['card-first', 'mode-first', 'switch-from-comparison']) {
+        const device = createDevice();
+        if (order === 'switch-from-comparison') {
+            device.emit('gameMode', 'compare-first');
+            for (const node of Object.values(device.nodes)) node.classList.remove('hidden');
+            device.emit('activeCard', card);
+            device.emit('gameMode', 'conversation');
+        } else if (order === 'card-first') {
+            device.emit('activeCard', card);
+            device.emit('gameMode', 'conversation');
+        } else {
+            device.emit('gameMode', 'conversation');
+            device.emit('activeCard', card);
+        }
+        if (!device.events.includes('conversation') || !device.overlaysClosed()) {
+            throw new Error(`Guest did not see the conversation for ${order}`);
+        }
+    }
+    const guess = createDevice();
+    guess.emit('gameMode', 'guess-me');
+    if (!guess.events.includes('guess') || !guess.overlaysClosed()) throw new Error('You Get Me did not open for the guest');
+
+    const adult = createDevice();
+    adult.emit('gameMode', 'conversation');
+    adult.emit('activeCard', { id: 'adult', module: 'explicit', sharedRoundStartedAt: 124, startedBy: 'host' });
+    adult.emit('explicitConsent', { host: true, partner: false });
+    if (adult.events.includes('conversation') || adult.events.includes('card:adult')) {
+        throw new Error('After Hours was shown before the guest allowed it');
+    }
+    adult.emit('explicitConsent', { host: true, partner: true });
+    await new Promise(resolve => setImmediate(resolve));
+    if (!adult.events.includes('conversation') || !adult.events.includes('card:adult') || !adult.overlaysClosed()) {
+        throw new Error('After Hours did not open after the guest permission synced');
+    }
+    const unconfirmed = createDevice();
+    unconfirmed.context.hasExplicitAgeConfirmation = () => false;
+    unconfirmed.emit('gameMode', 'conversation');
+    unconfirmed.emit('explicitConsent', { host: true, partner: true });
+    unconfirmed.emit('activeCard', { id: 'adult', module: 'explicit', sharedRoundStartedAt: 125, startedBy: 'host' });
+    if (unconfirmed.events.includes('conversation') || unconfirmed.events.includes('card:adult')) {
+        throw new Error('After Hours bypassed age confirmation');
+    }
+    const stale = createDevice();
+    let finishLoading;
+    stale.context.loadExplicitCards = () => new Promise(resolve => { finishLoading = resolve; });
+    stale.emit('gameMode', 'conversation');
+    stale.emit('explicitConsent', { host: true, partner: true });
+    stale.emit('activeCard', { id: 'adult', module: 'explicit', sharedRoundStartedAt: 126, startedBy: 'host' });
+    stale.emit('activeCard', card);
+    finishLoading(true);
+    await new Promise(resolve => setImmediate(resolve));
+    if (stale.events.includes('card:adult') || stale.context.currentCard.id !== 'first') {
+        throw new Error('A delayed After Hours load replaced a newer card');
+    }
+    const host = createDevice('host');
+    host.emit('gameMode', 'guess-me');
+    if (host.nodes.simpleRoomModal.classList.contains('hidden')) throw new Error('Guest overlay handling changed the host setup');
+});
+
+check('You Get Me starts and replays bring the guest back without interrupting on other updates', () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const functions = source.slice(source.indexOf('function attachGuessMeListener()'), source.indexOf('\nfunction leaveGuessMeRoom()'));
+    const listeners = {};
+    let openings = 0;
+    const noop = () => {};
+    const context = vm.createContext({
+        window: { currentRoomRole: 'partner', roomRef: { child: path => ({
+            on: (event, listener) => { listeners[path] = listener; },
+            off: noop
+        }) } },
+        currentRoomGameMode: 'guess-me', guessMeListener: null, guessMeListenerRefs: [],
+        refreshGuessMeState: noop, reportGuessMeError: noop,
+        closeIncomingRoomOverlays: noop, showGuessMeView: () => { openings++; }
+    });
+    vm.runInContext(functions, context);
+    context.attachGuessMeListener();
+    const status = value => listeners['guessMe/status']({ key: 'status', val: () => value });
+    status('lobby');
+    status('lobby');
+    listeners['guessMe/question']({ key: 'question', val: () => ({}) });
+    if (openings !== 1) throw new Error('Non-start updates interrupted the guest');
+    status('playing');
+    status('complete');
+    status('lobby');
+    if (openings !== 3) throw new Error('The guest did not return for a game start or replay');
+    context.currentRoomGameMode = 'conversation';
+    status('playing');
+    if (openings !== 3) throw new Error('An inactive You Get Me game interrupted another mode');
+});
+
 check('shared conversation starts only after the host syncs its first card', () => {
     const logic = fs.readFileSync('js/app-logic.js', 'utf8');
     const rules = JSON.parse(fs.readFileSync('database.rules.json', 'utf8')).rules.rooms.$roomCode.activeCard;
@@ -2282,7 +2471,7 @@ check('shared conversation starts only after the host syncs its first card', () 
         || !start[0].includes('isSeatedRoomMember()')) {
         throw new Error('paired players do not share an acknowledged round-start transition');
     }
-    if (!/if \(sharedRoundStartedBeforeModeLoaded\) \{\s+sharedRoundStartedBeforeModeLoaded = false;\s+showGameView\(\);/.test(logic)) {
+    if (!/if \(sharedRoundStartedBeforeModeLoaded\) \{\s+sharedRoundStartedBeforeModeLoaded = false;\s+closeIncomingRoomOverlays\(\);\s+showGameView\(\);/.test(logic)) {
         throw new Error('the round-start transition is not applied after the room mode loads');
     }
     if (!rules['.write'].includes("members/host")
