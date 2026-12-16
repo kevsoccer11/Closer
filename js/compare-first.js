@@ -795,7 +795,7 @@
         return questions.filter(question => mode === 'fresh' ? !seen.has(question.id) : seen.has(question.id));
     }
 
-    async function startSession(type, title, start, lengthInput, modeInput, getCategories = () => null) {
+    async function startSession(type, title, start, lengthInput, modeInput, getCategories = () => null, propagateError = false) {
         if (start.starting) return;
         start.starting = true;
         start.disabled = true;
@@ -828,7 +828,9 @@
             await window.roomRef.child('compareFirst/current').set(sessionId);
             await window.roomRef.child('gameMode').set('compare-first');
             if (!currentListener) window.attachOpennessComparison();
+            return true;
         } catch (error) {
+            if (propagateError) throw error;
             report(error);
         } finally {
             start.starting = false;
@@ -836,6 +838,16 @@
             else start.disabled = false;
         }
     }
+
+    window.startSimpleComparison = (experience, settings) => {
+        const type = experience ? 'experience-v4' : settings.questionSet;
+        if (!experience && !['relationship-v2', 'sexual-v4'].includes(type)) {
+            throw new Error('Choose a valid Curious Together question set.');
+        }
+        return startSession(type, experience ? 'Never Have I Ever' : 'Curious Together', {},
+            { value: settings.count }, { value: 'fresh' },
+            () => experience ? settings.categories : null, true);
+    };
 
     function openCustomComparisonSetup() {
         const view = document.getElementById('compareFirstView');

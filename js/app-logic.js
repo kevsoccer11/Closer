@@ -4772,6 +4772,7 @@ function startRoomPresence(roomCode, role) {
     presenceState.listener = snapshot => {
         roomPresence = snapshot.val() || {};
         renderPresenceIndicator();
+        maybeStartInitialSimpleGame();
         clearTimeout(presenceState.takeoverTimer);
         const refreshTurn = () => {
             if (!currentCard || browseMode) return;
@@ -4985,6 +4986,7 @@ function connectToRoom(roomCode, role) {
         roomExplicitConsent = snapshot.val() || {};
         explicitConsentLoaded = true;
         renderPairManagement();
+        maybeStartInitialSimpleGame();
         if (waitingForExplicitConsent && latestActiveCardSnapshot) {
             waitingForExplicitConsent = false;
             activeCardSyncListener(latestActiveCardSnapshot);
@@ -4997,6 +4999,7 @@ function connectToRoom(roomCode, role) {
         roomJoinRequestsListener = snapshot => {
             pendingJoinRequests = snapshot.val() || {};
             renderPairManagement();
+            maybeStartInitialSimpleGame();
             renderJoinApprovalBanner();
             if (!document.getElementById('guessMeView')?.classList.contains('hidden')) {
                 refreshGuessMeState();
@@ -5021,6 +5024,7 @@ function connectToRoom(roomCode, role) {
         simpleRoomLoadError = null;
         window.refreshComparisonResume?.();
         renderPairManagement();
+        maybeStartInitialSimpleGame();
         if (currentRoomGameMode === 'compare-first') {
             detachGuessMeListener();
             hideGuessMeView();
@@ -5072,6 +5076,7 @@ function connectToRoom(roomCode, role) {
                 showToast('Your partner joined the room.');
                 updateConnectionStatus();
                 renderPairManagement();
+                maybeStartInitialSimpleGame();
             }
         };
         window.roomRef.child('members/partner').on('value', partnerSeatListener);
@@ -5311,6 +5316,50 @@ let pendingSimplePlay = null;
 let simpleRoomLoadError = null;
 let simpleSetupDraft = null;
 
+async function maybeStartInitialSimpleGame(retry = false) {
+    const choice = pendingSimplePlay;
+    if (!choice?.autoStart || choice.starting || (choice.startFailed && !retry)
+        || window.currentRoomRole !== 'host' || !window.roomRef
+        || choice.roomCode !== window.currentRoomCode || !partnerConnected
+        || document.getElementById('simpleSetupModal')?.classList.contains('hidden') === false
+        || !currentRoomGameModeLoaded || simpleRoomLoadError || roomPresence.partner?.online !== true
+        || !Object.values(pendingJoinRequests).some(request => request?.status === 'approved')
+        || (choice.game === 'conversation' && choice.settings.categories.includes('afterhours') && !isRoomExplicitAllowed())) return;
+    choice.starting = true;
+    choice.startFailed = false;
+    const status = document.getElementById('simpleRoomStatus');
+    if (status) status.textContent = 'Your partner joined. Starting the game…';
+    renderSimpleRoom();
+    try {
+        const started = await startInitialSimpleGame(choice.game, choice.settings);
+        if (!started) throw new Error('The game did not start. Check the room and try again.');
+        if (pendingSimplePlay === choice) pendingSimplePlay = null;
+        setModalOpen(document.getElementById('simpleRoomModal'), false);
+        setModalOpen(document.getElementById('simpleSetupModal'), false);
+        setModalOpen(document.getElementById('simplePlayModal'), false);
+        if (status) status.textContent = '';
+    } catch (error) {
+        console.error('Could not automatically start Simple play:', error);
+        choice.startFailed = true;
+        if (status) status.textContent = `Could not start the game: ${error.message}`;
+        showToast(`Could not start the game: ${error.message}`);
+    } finally {
+        choice.starting = false;
+        renderSimpleRoom();
+    }
+}
+
+async function startInitialSimpleGame(game, settings) {
+    if (game === 'conversation') return openSelectedSimpleGame(game, settings);
+    if (game === 'guess-me') {
+        if (!(await confirmRoomSwitch('You Get Me'))) return false;
+        await startGuessMeInRoom({ length: settings.count, vibe: settings.vibe });
+        showGuessMeView();
+        return true;
+    }
+    return window.startSimpleComparison(game === 'experience', settings);
+}
+
 function renderSimpleTopics(selected = null) {
     const list = document.getElementById('simpleTopicsList');
     const categories = [...document.querySelectorAll('#simpleConversationCategories input:checked')].map(input => input.value);
@@ -5411,6 +5460,7 @@ function closeSimpleSetup() {
     if (pendingSimplePlay?.roomCode === window.currentRoomCode && window.roomRef) {
         setModalOpen(document.getElementById('simpleRoomModal'), true);
         renderSimpleRoom();
+        maybeStartInitialSimpleGame();
     } else openSimplePlay();
 }
 
@@ -5460,16 +5510,19 @@ async function saveSimpleSetup() {
             throw new Error('You must confirm that you are 18 or older for this game.');
         }
         if (adultRoom) localStorage.setItem(EXPLICIT_AGE_CONFIRMATION_KEY, 'true');
-        if (!window.roomRef) await createRoom();
+        const needsRoom = !window.roomRef;
+        const autoStart = needsRoom || (pendingSimplePlay?.roomCode === window.currentRoomCode && pendingSimplePlay.autoStart);
+        if (needsRoom) await createRoom();
         if (!window.roomRef || !window.currentRoomCode) throw new Error('The room could not be opened.');
         if (window.currentRoomRole === 'host' && !partnerConnected) {
             await window.roomRef.update({ adultRoom, afterHoursRequested });
         }
         if (afterHoursRequested) await setExplicitConsent(true);
-        pendingSimplePlay = { game, settings, roomCode: window.currentRoomCode };
+        pendingSimplePlay = { game, settings, roomCode: window.currentRoomCode, autoStart };
         setModalOpen(document.getElementById('simpleSetupModal'), false);
         setModalOpen(document.getElementById('simpleRoomModal'), true);
         renderSimpleRoom();
+        maybeStartInitialSimpleGame();
         document.getElementById('closeSimpleRoomBtn')?.focus();
     } catch (error) {
         console.error('Could not start simple play:', error);
@@ -5491,7 +5544,7 @@ function renderSimpleRoom() {
     }
     const description = document.createElement('p');
     description.textContent = simpleRoomLoadError || (partnerConnected && currentRoomGameModeLoaded
-        ? `${simplePlayNames[simpleChoice.game]} selected. Your partner is connected.`
+        ? `${simplePlayNames[simpleChoice.game]} selected. ${simpleChoice.autoStart ? 'Waiting for your partner to join; the game will start automatically.' : 'Your partner is connected.'}`
         : partnerConnected
             ? `${simplePlayNames[simpleChoice.game]} selected. Waiting for room details.`
             : `${simplePlayNames[simpleChoice.game]} selected. ${window.currentRoomRole === 'host' ? "Share the code with your partner and approve their request." : "Waiting for your partner to connect."}`);
@@ -5534,7 +5587,14 @@ function renderSimpleRoom() {
         consentButton.onclick = () => setExplicitConsent(!allowed);
         container.append(consentText, consentButton);
     }
-    if (partnerConnected && currentRoomGameModeLoaded && !simpleRoomLoadError) {
+    if (simpleChoice.autoStart && simpleChoice.startFailed) {
+        const retryButton = document.createElement('button');
+        retryButton.type = 'button';
+        retryButton.className = 'btn-primary';
+        retryButton.textContent = 'Retry starting game';
+        retryButton.onclick = () => maybeStartInitialSimpleGame(true);
+        container.appendChild(retryButton);
+    } else if (!simpleChoice.autoStart && partnerConnected && currentRoomGameModeLoaded && !simpleRoomLoadError) {
         const continueButton = document.createElement('button');
         continueButton.type = 'button';
         continueButton.className = 'btn-primary';
@@ -5549,19 +5609,22 @@ function renderSimpleRoom() {
             } finally {
                 continueButton.disabled = false;
             }
+            };
+            container.appendChild(continueButton);
+    }
+    if (!simpleChoice.starting) {
             const editButton = document.createElement('button');
             editButton.type = 'button';
             editButton.className = 'btn-secondary';
             editButton.textContent = 'Edit game settings';
             editButton.onclick = () => openSimpleSetup(simpleChoice.game, simpleChoice.settings);
             container.appendChild(editButton);
-        };
-        container.appendChild(continueButton);
     }
     const changeButton = document.createElement('button');
     changeButton.type = 'button';
     changeButton.className = 'btn-secondary';
     changeButton.textContent = 'Choose a different game';
+    changeButton.disabled = !!simpleChoice.starting;
     changeButton.onclick = () => {
         pendingSimplePlay = null;
         setModalOpen(modal, false);
@@ -5596,7 +5659,7 @@ async function openSelectedSimpleGame(game, settings = null) {
                 favoritesOnly = previousFavoritesOnly;
                 browseMode = previousBrowseMode;
                 document.getElementById('simpleRoomStatus').textContent = 'The conversation did not start. Check the room or choose another game.';
-                return;
+                return false;
             }
         } catch (error) {
             if (modal && previousPack !== undefined) modal.dataset.selectedPack = previousPack;
@@ -5612,6 +5675,7 @@ async function openSelectedSimpleGame(game, settings = null) {
         if (game === 'guess-me') openGuessMeSetup(settings);
         else if (game === 'curious' || game === 'experience') window.openCompareFirstSetup(game === 'experience', settings);
         pendingSimplePlay = null;
+        return true;
     } catch (error) {
         setModalOpen(document.getElementById('simpleRoomModal'), true);
         throw error;

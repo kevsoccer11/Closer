@@ -89,6 +89,7 @@ check('Simple play creates a private room and routes all four games', async () =
             createTextNode: value => Object.assign(new Node(), { textContent: value })
         },
         partnerConnected: false, currentRoomGameModeLoaded: false, favoritesOnly: true, browseMode: true,
+        roomPresence: {}, pendingJoinRequests: {},
         roomExplicitConsent: {}, isRoomExplicitAllowed: () => false,
         setExplicitConsent: async value => events.push(['consent', value]),
         hasExplicitAgeConfirmation: () => true, loadExplicitCards: async () => true,
@@ -125,10 +126,9 @@ check('Simple play creates a private room and routes all four games', async () =
     }
     context.partnerConnected = true;
     context.currentRoomGameModeLoaded = true;
-    context.renderSimpleRoom();
-    const continueButton = elements.simpleRoomContent.children.find(node => node.textContent === 'Continue to Conversation cards');
-    if (!continueButton) throw new Error('connected room did not become ready');
-    await continueButton.onclick();
+    context.pendingJoinRequests = { guest: { status: 'approved' } };
+    context.roomPresence = { partner: { online: true } };
+    await context.maybeStartInitialSimpleGame();
     const round = events.find(event => event[0] === 'round');
     if (!round || round[1].modules.join(',') !== 'spark,closer,together'
         || round[1].topics.join(',') !== 'spark::spark-topic,closer::closer-topic,together::together-topic' || !round[1].questions || round[1].activities || round[1].multipleChoice
@@ -198,6 +198,79 @@ check('Simple play creates a private room and routes all four games', async () =
     if (context.window.currentRoomRole !== 'requesting' || !elements.simpleJoinModal.classList.contains('hidden')) {
         throw new Error('partner join request did not enter the existing approval flow');
     }
+});
+
+check('Simple play starts each initial game once after approval and presence', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const start = source.indexOf('async function maybeStartInitialSimpleGame(');
+    const end = source.indexOf('\nfunction renderSimpleTopics(', start);
+    const events = [];
+    const status = { textContent: '' };
+    const setup = { classList: { contains: () => true } };
+    let release;
+    let fail = false;
+    const context = vm.createContext({
+        console, pendingSimplePlay: null, simpleRoomLoadError: null,
+        window: { currentRoomRole: 'host', roomRef: {}, currentRoomCode: 'room',
+            startSimpleComparison: async (experience, settings) => {
+                events.push([experience ? 'experience' : 'curious', settings]);
+                if (fail) throw new Error('Insufficient fresh questions');
+                return true;
+            } },
+        partnerConnected: true, currentRoomGameModeLoaded: true, roomPresence: {}, pendingJoinRequests: {},
+        document: { getElementById: id => id === 'simpleRoomStatus' ? status : id === 'simpleSetupModal' ? setup : null },
+        isRoomExplicitAllowed: () => context.allowed,
+        allowed: false,
+        setModalOpen() {}, renderSimpleRoom() {}, showToast: message => events.push(['toast', message]),
+        openSelectedSimpleGame: async (game, settings) => {
+            events.push([game, settings]);
+            if (release) await new Promise(resolve => { release = resolve; });
+            return true;
+        },
+        confirmRoomSwitch: async () => true,
+        startGuessMeInRoom: async settings => events.push(['guess-me', settings]),
+        showGuessMeView: () => events.push(['lobby'])
+    });
+    vm.runInContext(source.slice(start, end), context);
+    const arm = (game, settings) => { context.pendingSimplePlay = { game, settings, roomCode: 'room', autoStart: true }; };
+    arm('conversation', { count: 8, categories: ['afterhours'], topics: ['chosen'] });
+    await context.maybeStartInitialSimpleGame();
+    context.pendingJoinRequests = { guest: { status: 'pending' } };
+    context.roomPresence = { partner: { online: true } };
+    await context.maybeStartInitialSimpleGame();
+    context.pendingJoinRequests.guest.status = 'approved';
+    await context.maybeStartInitialSimpleGame();
+    if (events.length) throw new Error('started before approval, presence, or After Hours consent');
+    context.allowed = true;
+    release = true;
+    const first = context.maybeStartInitialSimpleGame();
+    await context.maybeStartInitialSimpleGame();
+    if (events.filter(event => event[0] === 'conversation').length !== 1) throw new Error('duplicate start');
+    release();
+    await first;
+    if (context.pendingSimplePlay !== null) throw new Error('completed initial start remained pending');
+    for (const [game, settings] of [
+        ['guess-me', { count: 7, vibe: 'deep' }],
+        ['curious', { count: 8, questionSet: 'relationship-v2' }],
+        ['experience', { count: 9, categories: ['travel'] }]
+    ]) {
+        arm(game, settings);
+        await context.maybeStartInitialSimpleGame();
+        const event = events.findLast(entry => entry[0] === game);
+        if (!event || (game === 'guess-me' ? event[1].length !== 7 || event[1].vibe !== 'deep' : event[1] !== settings)
+            || context.pendingSimplePlay !== null) throw new Error(`${game}: initial settings were not started`);
+    }
+    arm('curious', { count: 100, questionSet: 'relationship-v2' });
+    fail = true;
+    await context.maybeStartInitialSimpleGame();
+    const count = events.filter(event => event[0] === 'curious').length;
+    await context.maybeStartInitialSimpleGame();
+    if (!status.textContent.includes('Insufficient fresh questions') || events.filter(event => event[0] === 'curious').length !== count) {
+        throw new Error('failed start was hidden or retried repeatedly');
+    }
+    fail = false;
+    await context.maybeStartInitialSimpleGame(true);
+    if (context.pendingSimplePlay !== null) throw new Error('manual retry failed');
 });
 
 check('Adult room join combines age and After Hours confirmation', async () => {
@@ -631,6 +704,34 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
         || devices[1].nodes.compareFirstView.classList.contains('hidden')
         || !devices[1].nodes.compareFirstView.children.some(node => node.textContent?.startsWith('Question 1 of 3'))) {
         throw new Error('Curious Together did not open for the guest');
+    }
+    for (const [experience, settings] of [
+        [false, { count: 4, questionSet: 'relationship-v2' }],
+        [true, { count: 3, categories: ['travel'] }]
+    ]) {
+        const started = await devices[0].context.window.startSimpleComparison(experience, settings);
+        await flush();
+        const meta = values[`compareFirst/history/session-${sessionNumber}`];
+        if (!started || meta.length !== settings.count || !meta.type.startsWith(experience ? 'experience' : 'relationship')) {
+            throw new Error('Direct comparison start did not preserve the requested setup');
+        }
+        if (experience) {
+            const allowed = [...bank['experience-original'], ...bank['experience-added']].filter(question => question.category === 'travel');
+            if (meta.selection.split(',').some(id => !allowed.some(question => question.id === id))) {
+                throw new Error('Direct experience start ignored selected categories');
+            }
+        }
+        for (const { nodes } of devices) {
+            if (!nodes.compareFirstView.children.some(node => node.textContent?.startsWith(`Question 1 of ${settings.count}`))) {
+                throw new Error('Direct comparison start did not open on both devices');
+            }
+        }
+    }
+    try {
+        await devices[0].context.window.startSimpleComparison(true, { count: 100, categories: ['travel'] });
+        throw new Error('unavailable selection unexpectedly started');
+    } catch (error) {
+        if (!error.message.includes('questions are available')) throw error;
     }
     devices.forEach(({ context }) => context.window.detachOpennessComparison());
 });
@@ -2411,7 +2512,7 @@ check('approved private rooms direct the host to choose a pack', () => {
     if (!logic.includes("addChoice('Conversation pack'")
         || !logic.includes('closeDrawer();\n            openRoundBuilder();')
         || !/partnerConnected && currentRoomGameModeLoaded\) \{/.test(logic)
-        || !logic.includes('renderPairManagement();\n            }\n        };\n        window.roomRef.child(\'members/partner\')')
+        || !logic.includes('renderPairManagement();\n                maybeStartInitialSimpleGame();\n            }\n        };\n        window.roomRef.child(\'members/partner\')')
         || !state.includes('let currentRoomGameModeLoaded = false;')) {
         throw new Error('regular paired rooms do not offer pack selection after the partner joins');
     }
@@ -2459,6 +2560,7 @@ check('room guests follow shared starts and wait for their After Hours permissio
             renderCard: card => events.push(`card:${card.id}`), adoptSharedRoundDeck: noop,
             setCardActionStatus: noop, updateSyncStatus: noop, attachPrivateRevealListener: noop,
             attachPartnerCardListener: noop, renderSwitchRequestBanner: noop, renderPairManagement: noop,
+            maybeStartInitialSimpleGame: noop,
             attachGuessMeRequestListener: noop, updatePrivateShareUi: noop, renderWildRevealEntries: noop,
             updateConnectionStatus: noop, loadPlayedCardsFromRoom: noop, detachGuessMeListener: noop,
             attachGuessMeListener: noop, resetLocalConversation: noop, renderSimpleRoom: noop,
