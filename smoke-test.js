@@ -68,7 +68,7 @@ check('Simple play creates a private room and routes all four games', async () =
         'simpleComparisonSet', 'simpleConversationCategories', 'simpleVibeGroup', 'simpleComparisonGroup',
         'simpleExperienceCategories', 'simpleSetupContinueBtn', 'simpleConversationTopics', 'simpleTopicsList'
     ].map(id => [id, new Node()]));
-    for (const value of ['spark', 'heat', 'closer', 'together']) {
+    for (const value of ['spark', 'heat', 'closer', 'together', 'afterhours']) {
         const node = new Node(); node.type = 'checkbox'; node.value = value;
         elements.simpleConversationCategories.appendChild(node);
     }
@@ -89,6 +89,9 @@ check('Simple play creates a private room and routes all four games', async () =
             createTextNode: value => Object.assign(new Node(), { textContent: value })
         },
         partnerConnected: false, currentRoomGameModeLoaded: false, favoritesOnly: true, browseMode: true,
+        roomExplicitConsent: {}, isRoomExplicitAllowed: () => false,
+        setExplicitConsent: async value => events.push(['consent', value]),
+        hasExplicitAgeConfirmation: () => true, loadExplicitCards: async () => true,
         getRoundTopics: modules => modules.map(module => `${module}::${module}-topic`),
         getCardsForRoundSelection: () => Array(100),
         setModalOpen: (node, open) => node?.classList[open ? 'remove' : 'add']('hidden'),
@@ -165,6 +168,26 @@ check('Simple play creates a private room and routes all four games', async () =
     context.confirm = () => true;
     await context.saveSimpleSetup();
     if (!events.some(event => event[0] === 'adult' && event[1] === true)) throw new Error('adult room flag was not saved');
+    game = 'conversation';
+    await context.continueSimplePlay();
+    const afterHours = elements.simpleConversationCategories.children.find(node => node.value === 'afterhours');
+    afterHours.checked = true;
+    await context.updateSimpleConversationPillars({ target: afterHours });
+    const consentCount = events.filter(event => event[0] === 'consent').length;
+    await context.saveSimpleSetup();
+    if (events.filter(event => event[0] === 'consent').length !== consentCount + 1
+        || !events.some(event => event[0] === 'adult' && event[1] === true && event[2] === true)
+        || events.at(-1)[0] !== 'consent' || events.at(-1)[1] !== true) {
+        throw new Error('existing room did not allow the creator’s selected After Hours questions');
+    }
+    context.window.roomRef = null;
+    context.window.currentRoomRole = null;
+    await context.continueSimplePlay();
+    afterHours.checked = true;
+    await context.updateSimpleConversationPillars({ target: afterHours });
+    await context.saveSimpleSetup();
+    if (events.filter(event => event[0] === 'create').length !== 2 || events.at(-1)[0] !== 'consent'
+        || events.at(-1)[1] !== true) throw new Error('new room did not allow the creator’s selected After Hours questions');
     context.window.roomRef = null;
     context.window.currentRoomRole = null;
     elements.simpleRoomCode.value = 'bad-code';
@@ -187,6 +210,7 @@ check('Adult room join requires individual self-attestation', async () => {
     let partnerSeat = null;
     let listener = null;
     let choice = false;
+    let uid = 'guest';
     const identityRequests = [];
     const permissions = [];
     const room = { child: path => ({
@@ -195,7 +219,7 @@ check('Adult room join requires individual self-attestation', async () => {
         on: (event, handler) => { listener = handler; }
     }) };
     const context = vm.createContext({
-        window: { db: { ref: () => room }, firebase: { auth: () => ({ currentUser: { uid: 'guest' } }) }, roomRef: null },
+        window: { db: { ref: () => room }, firebase: { auth: () => ({ currentUser: { uid } }) }, roomRef: null },
         localStorage: { setItem() {} }, EXPLICIT_AGE_CONFIRMATION_KEY: 'age',
         confirm: () => confirmed,
         promptRoomIdentity: async (role, options) => {
@@ -229,6 +253,13 @@ check('Adult room join requires individual self-attestation', async () => {
     choice = true;
     await context.requestRoomAccess('abcdefghijklmnopqrstuv');
     if (permissions.at(-1) !== true) throw new Error('accepted After Hours choice was not applied on rejoining');
+    uid = 'host';
+    const requestCount = identityRequests.length;
+    const permissionCount = permissions.length;
+    await context.requestRoomAccess('abcdefghijklmnopqrstuv');
+    if (identityRequests.length !== requestCount || permissions.length !== permissionCount) {
+        throw new Error('host rejoining was asked again or had a previous choice overwritten');
+    }
 });
 
 check('Room entry offers an optional After Hours choice', async () => {

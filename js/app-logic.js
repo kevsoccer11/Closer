@@ -5045,11 +5045,11 @@ function promptRoomIdentity(role, { askAfterHours = false } = {}) {
     });
 }
 
-async function createRoom({ askAfterHours = false } = {}) {
+async function createRoom() {
     if (!window.db || !window.firebase) throw new Error('Firebase pairing is not configured.');
     const user = window.firebase.auth().currentUser || await window.firebaseAuthReady;
     if (!user) throw new Error('Firebase sign-in is required to create a room.');
-    const identity = await promptRoomIdentity('host', { askAfterHours });
+    const identity = await promptRoomIdentity('host');
     if (!identity) throw new Error('A name is required to create a room.');
     savePlayerIdentity(0, identity.name, identity.icon);
     const roomCode = generateRoomCode();
@@ -5088,10 +5088,7 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
             const mode = await roomRef.child('gameMode').once('value');
             if (mode.val() !== expectedGameMode) throw new Error('That room is not set up for You Get Me.');
         }
-        const identity = askAfterHours ? await promptRoomIdentity('host', { askAfterHours }) : null;
-        if (askAfterHours && !identity) throw new Error('Room entry was cancelled.');
         connectToRoom(roomCode, 'host');
-        if (askAfterHours) await setExplicitConsent(identity.allowAfterHours);
         renderPairManagement();
         return;
     }
@@ -5356,17 +5353,12 @@ async function saveSimpleSetup() {
             throw new Error('You must confirm that you are 18 or older for this game.');
         }
         if (adultRoom) localStorage.setItem(EXPLICIT_AGE_CONFIRMATION_KEY, 'true');
-        let identity = null;
-        if (!window.roomRef) identity = await createRoom({ askAfterHours: afterHoursRequested });
-        else if (afterHoursRequested) {
-            identity = await promptRoomIdentity('host', { askAfterHours: true });
-            if (!identity) throw new Error('Room entry was cancelled.');
-        }
+        if (!window.roomRef) await createRoom();
         if (!window.roomRef || !window.currentRoomCode) throw new Error('The room could not be opened.');
         if (window.currentRoomRole === 'host' && !partnerConnected) {
             await window.roomRef.update({ adultRoom, afterHoursRequested });
         }
-        if (afterHoursRequested) await setExplicitConsent(identity.allowAfterHours);
+        if (afterHoursRequested) await setExplicitConsent(true);
         pendingSimplePlay = { game, settings, roomCode: window.currentRoomCode };
         setModalOpen(document.getElementById('simpleSetupModal'), false);
         setModalOpen(document.getElementById('simpleRoomModal'), true);
