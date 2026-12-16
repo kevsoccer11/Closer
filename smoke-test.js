@@ -1149,16 +1149,13 @@ check('Compare First completes each set and compares the final answer', async ()
             throw new Error(`${type}: incorrect submitted answer string`);
         }
         if (!retry || view.children.some(node => ['Curious Together results', 'Never Have I Ever results'].includes(node.textContent))) throw new Error(`${type}: results revealed before partner submitted`);
-        if (!view.children.some(node => node.textContent === 'Start another round')
-            || !view.children.some(node => node.textContent === 'Choose a different game')
-            || !view.children.some(node => node.textContent?.includes('Starting another game may require their approval'))) {
-            throw new Error(`${type}: next-round options missing after submitting`);
+        if (view.children.some(node => ['Start another round', 'Choose a different game'].includes(node.textContent))) {
+            throw new Error(`${type}: next-round options appeared before partner submitted`);
         }
         context.window.attachOpennessComparison();
         await flush();
-        if (!view.children.some(node => node.textContent === 'Start another round')
-            || !view.children.some(node => node.textContent === 'Choose a different game')) {
-            throw new Error(`${type}: next-round options missing when resuming the waiting screen`);
+        if (view.children.some(node => ['Start another round', 'Choose a different game'].includes(node.textContent))) {
+            throw new Error(`${type}: next-round options appeared on the resumed waiting screen`);
         }
         values['compareFirst/sessions/session/answers/partner'] = type === 'experience' ? 'NNH' + 'H'.repeat(count - 4) + 'N'
             : type === 'sexual-v3' ? 'O'.repeat(count - 2) + 'mM' : 'O'.repeat(count - 1) + 'M';
@@ -1209,7 +1206,7 @@ check('Compare First completes each set and compares the final answer', async ()
     }
 });
 
-check('current comparison games keep next-round choices visible after submission and results', async () => {
+check('current comparison games show next-round choices only in results', async () => {
     const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
     for (const experience of [false, true]) {
         const type = experience ? 'experience-v4' : 'relationship-v2';
@@ -1265,9 +1262,11 @@ check('current comparison games keep next-round choices visible after submission
         click(experience ? 'I have' : 'Yes');
         await click('Submit answers');
         await flush();
-        if (!view.children.some(node => node.textContent === 'Choose a different game')) throw new Error(`${type}: missing waiting options`);
+        if (view.children.some(node => ['Start another round', 'Choose a different game'].includes(node.textContent))) {
+            throw new Error(`${type}: waiting screen showed next-round options`);
+        }
         const staleRetry = retry;
-        click('Start another round');
+        context.window.openCompareFirstSetup(experience);
         await flush();
         await staleRetry();
         if (view.children[0]?.textContent !== (experience ? 'Never Have I Ever' : 'Curious Together')) {

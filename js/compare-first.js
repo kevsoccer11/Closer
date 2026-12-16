@@ -297,8 +297,7 @@
             : `Have you ever ${question.prompt}?`;
     }
 
-    function appendNextRoundActions(view, experience, waiting = false) {
-        if (waiting) view.append(element('p', 'Your partner is still answering. Starting another game may require their approval.'));
+    function appendNextRoundActions(view, experience) {
         view.append(button('Start another round', () => window.openCompareFirstSetup(experience), 'btn-primary'));
         view.append(button('Choose a different game', () => window.openRoundGameChooser()));
     }
@@ -465,7 +464,6 @@
             if (fromHistory && !storedAnswer) throw new Error('You have not completed this round.');
             if (storedAnswer) {
                 view.append(element('p', 'You’re done · Waiting for your partner. Your answers stay private until both of you submit.'));
-                appendNextRoundActions(view, experience, true);
                 const marker = sessionRoom.child(`compareFirst/sessions/${sessionId}/submitted/${uid}`);
                 marker.once('value').then(snapshot => snapshot.val() === true ? null : marker.set(true)).catch(report);
                 view.append(button('Back to home', showHomeView));
@@ -489,7 +487,6 @@
                         localStorage.removeItem(key);
                         if (supportsFantasy) localStorage.removeItem(fantasyKey);
                         view.replaceChildren(element('h2', 'Answers submitted'), element('p', 'Waiting for your partner to finish. Your answers remain private until both of you submit.'));
-                        appendNextRoundActions(view, experience, true);
                         window.scrollTo?.(0, 0);
                         view.append(button('Back to home', showHomeView));
                         if (markerError) report(markerError);
