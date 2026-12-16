@@ -1,13 +1,13 @@
-const CACHE_NAME = 'closer-pwa-v530';
+const CACHE_NAME = 'closer-pwa-v533';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
     './manifest.json',
     './cards.json',
     './explicit-cards.json',
-    './css/styles.css?v=505',
+    './css/styles.css?v=506',
     './js/app-state.js',
-    './js/app-logic.js?v=510',
+    './js/app-logic.js?v=513',
     './js/compare-first.js?v=524',
     './js/app.js?v=429',
     './img/pack-first-impressions.webp',

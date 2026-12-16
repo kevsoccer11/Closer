@@ -1340,7 +1340,17 @@ async function publishRoundDeck() {
 
 async function adoptSharedRoundDeck(card) {
     if (!window.roomRef || !card?.deckRoundId) return;
-    if (sharedDeckRound?.id === card.deckRoundId) {
+    const sameDeck = sharedDeckRound?.id === card.deckRoundId;
+    if (Number.isInteger(card.deckIndex) && card.deckIndex > 0) {
+        roundStats.played = card.deckIndex;
+        if (Array.isArray(card.passedCardIds)) {
+            passedCardIds = card.passedCardIds.filter(id => typeof id === 'string');
+        } else if (!sameDeck || card.deckIndex === 1) {
+            passedCardIds = [];
+        }
+        roundStats.passed = passedCardIds.length;
+    }
+    if (sameDeck) {
         // Same deck: drop the cards the partner already drew so both players stay in step.
         const remainingCount = Math.max(0, sharedDeckRound.total - (card.deckIndex || 0));
         if (unspentDeck.length > remainingCount) {
@@ -1368,7 +1378,7 @@ function isRoomExplicitAllowed() {
     return roomExplicitConsent.host === true && roomExplicitConsent.partner === true;
 }
 
-const SHARED_CARD_SYNC_KEYS = ['id', 'module', 'roundId', 'turnIndex', 'deckRoundId', 'deckIndex'];
+const SHARED_CARD_SYNC_KEYS = ['id', 'module', 'roundId', 'turnIndex', 'deckRoundId', 'deckIndex', 'passedCardIds'];
 
 // Built-in After Hours cards sync as an id only; each phone rebuilds the text from its own card file.
 function buildSharedCardPayload(card) {
@@ -1705,7 +1715,8 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             deckRoundId: completedCard.deckRoundId,
             startedBy: window.firebase?.auth().currentUser?.uid || null,
             played: roundStats.played,
-            passed: roundStats.passed
+            passed: roundStats.passed,
+            passedCardIds: [...passedCardIds]
         };
         window.roomRef.child('activeCard').transaction(card =>
             card?.roundId === completedCard.roundId && card.deckRoundId === completedCard.deckRoundId
@@ -1852,9 +1863,10 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
     if (sharedDeckRound && window.roomRef && !browseMode && !isRemoteUpdate) {
         currentCard.deckRoundId = sharedDeckRound.id;
         currentCard.deckIndex = sharedDeckRound.total - unspentDeck.length;
+        currentCard.passedCardIds = [...passedCardIds];
     }
     markCardPlayed(currentCard);
-    roundStats.played += 1;
+    roundStats.played = currentCard.deckIndex || roundStats.played + 1;
     if (activeGameMode === 'compare-first') {
         compareFirstRoundIndex += 1;
         currentCard.compareFirst = true;
@@ -4913,6 +4925,11 @@ function connectToRoom(roomCode, role) {
                 played: Number.isInteger(remoteCard.played) ? remoteCard.played : 0,
                 passed: Number.isInteger(remoteCard.passed) ? remoteCard.passed : 0
             };
+            if (Array.isArray(remoteCard.passedCardIds)) {
+                passedCardIds = remoteCard.passedCardIds.filter(id => typeof id === 'string');
+            } else if (roundStats.passed === 0) {
+                passedCardIds = [];
+            }
             closeIncomingRoomOverlays();
             showGameView();
             drawNextCard(true, false);
@@ -4954,8 +4971,8 @@ function connectToRoom(roomCode, role) {
             || remoteCard.roundId !== currentCard.roundId);
         if (isNewRemoteCard) {
             currentCard = remoteCard;
-            renderCard(currentCard);
             if (remoteCard.deckRoundId) adoptSharedRoundDeck(remoteCard);
+            renderCard(currentCard);
             if (startedByOther && remoteCard.startedBy) {
                 const otherRole = role === 'host' ? 'partner' : 'host';
                 const other = roomDisplayNames[otherRole];
@@ -6334,12 +6351,17 @@ async function renderGuessMe(gm) {
         const partnerName = roomDisplayNames.partner?.name || 'Player B';
         summary.textContent = `Completed ${completed} of ${played} questions. ${hostName}: ${hostScore} correct · ${partnerName}: ${partnerScore} correct (${total} total).`;
         content.append(label, title, summary);
+        const chooseGame = document.createElement('button');
+        chooseGame.type = 'button';
+        chooseGame.className = 'btn-primary';
+        chooseGame.textContent = 'Choose a game';
+        chooseGame.onclick = openRoundGameChooser;
         const leave = document.createElement('button');
         leave.type = 'button';
         leave.className = 'btn-secondary';
         leave.textContent = 'Leave game';
         leave.onclick = leaveGuessMeRoom;
-        card.append(content, leave);
+        card.append(content, chooseGame, leave);
         view.appendChild(card);
         return;
     }
@@ -6559,7 +6581,7 @@ async function renderGuessMe(gm) {
         && Number.isInteger(revealGuess)
         && revealAnswer >= 0 && revealAnswer < revealOptions.length
         && revealGuess >= 0 && revealGuess < revealOptions.length;
-    const qCard = document.createElement('section'); qCard.className='app-hero';
+    const qCard = document.createElement('section'); qCard.className='app-hero guess-me-question-card';
     const qp = document.createElement('p'); qp.className='round-builder-intro';
     const answererName = roomDisplayNames[hostIsAnswerer ? 'host' : 'partner']?.name || (hostIsAnswerer ? 'Player A' : 'Player B');
     const predictorName = roomDisplayNames[hostIsAnswerer ? 'partner' : 'host']?.name || (hostIsAnswerer ? 'Player B' : 'Player A');
@@ -6571,12 +6593,12 @@ async function renderGuessMe(gm) {
     qCard.append(qp, qText);
     if (!ss.resolved && q && Array.isArray(q.options) && q.options.length === 4) {
         const opts = document.createElement('div');
-        opts.style.display='flex'; opts.style.flexDirection='column'; opts.style.gap='8px'; opts.style.marginTop='12px';
+        opts.className = 'guess-me-question-options';
         const alreadySubmitted = iAmAnswerer ? ss.answerSubmitted : ss.guessSubmitted;
         const waitingForAnswer = !iAmAnswerer && !ss.answerSubmitted;
         q.options.forEach((opt, i) => {
             const btn = document.createElement('button');
-            btn.className='btn-secondary'; btn.style.textAlign='left'; btn.textContent=opt;
+            btn.className='btn-secondary'; btn.textContent=opt;
             btn.dataset.idx = i;
             btn.setAttribute('aria-pressed', 'false');
             btn.disabled = alreadySubmitted || waitingForAnswer || gm.status === 'paused';
@@ -6591,7 +6613,7 @@ async function renderGuessMe(gm) {
             opts.appendChild(btn);
         });
         qCard.appendChild(opts);
-        const submit = document.createElement('button'); submit.className='btn-primary'; submit.style.marginTop='12px';
+        const submit = document.createElement('button'); submit.className='btn-primary';
         submit.disabled = alreadySubmitted || waitingForAnswer || gm.status === 'paused';
         submit.textContent = gm.status === 'paused' ? 'Game paused'
             : alreadySubmitted ? 'Answer locked'

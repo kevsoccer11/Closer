@@ -1452,6 +1452,22 @@ check('You Get Me lobby controls fit narrow screens and modal headers stay pinne
     }
 });
 
+check('You Get Me question cards remain stacked and wrap long answers', () => {
+    const styles = fs.readFileSync('css/styles.css', 'utf8');
+    const logic = fs.readFileSync('js/app-logic.js', 'utf8');
+    const cardRule = styles.match(/#guessMeView > \.app-hero \{([^}]*)\}/);
+    const optionsRule = styles.match(/#guessMeView \.guess-me-question-options button \{([^}]*)\}/);
+    if (!cardRule?.[1].includes('flex-direction: column;')
+        || !cardRule[1].includes('align-items: stretch;')
+        || !optionsRule?.[1].includes('white-space: normal;')
+        || !optionsRule[1].includes('overflow-wrap: anywhere;')
+        || !optionsRule[1].includes('min-height: 48px;')
+        || !logic.includes("qCard.className='app-hero guess-me-question-card'")
+        || !logic.includes("opts.className = 'guess-me-question-options'")) {
+        throw new Error('You Get Me question layout can become cramped or overflow');
+    }
+});
+
 check('play mode choices stay reachable and dark mode uses a transparent logo', () => {
     const styles = fs.readFileSync('css/styles.css', 'utf8');
     const serviceWorker = fs.readFileSync('sw.js', 'utf8');
@@ -1872,10 +1888,10 @@ check('exhausted decks do not silently replay previously played cards', () => {
 });
 
 check('shared round skips do not repeat and alternating players finish the same deck', async () => {
-    const cards = ['a', 'b', 'c'].map(id => ({
+    const cards = ['a', 'b', 'c', 'd', 'e'].map(id => ({
         id, prompt: `Question ${id}`, module: 'life', category: 'Test', intensity: 1
     }));
-    const deck = { id: 'round-1', ids: ['a', 'b', 'c'] };
+    const deck = { id: 'round-1', ids: ['a', 'b', 'c', 'd', 'e'] };
     const payloads = [];
     const publishedDecks = [];
     const completions = [];
@@ -1938,27 +1954,52 @@ check('shared round skips do not repeat and alternating players finish the same 
 
     const host = player();
     const guest = player();
-    vm.runInContext("unspentDeck = [...testCards]; sharedDeckRound = { id: 'round-1', total: 3 };", host);
+    vm.runInContext("unspentDeck = [...testCards]; sharedDeckRound = { id: 'round-1', total: 5 };", host);
     host.drawNextCard();
-    if (payloads.at(-1).id !== 'c' || payloads.at(-1).deckIndex !== 1) throw new Error('host did not draw first shared card');
-    await guest.adoptSharedRoundDeck(payloads.at(-1));
-    vm.runInContext("currentCard = testCards[2];", guest);
+    if (payloads.at(-1).id !== 'e' || payloads.at(-1).deckIndex !== 1) throw new Error('host did not draw first shared card');
+    const receive = async player => {
+        player.testLastCard = payloads.at(-1);
+        await player.adoptSharedRoundDeck(player.testLastCard);
+        vm.runInContext('currentCard = testLastCard', player);
+    };
+    await receive(guest);
     guest.advanceCard(true);
-    if (payloads.at(-1).id !== 'b' || payloads.at(-1).deckIndex !== 2) throw new Error('passing did not advance to the next shared card');
-    await host.adoptSharedRoundDeck(payloads.at(-1));
-    vm.runInContext("currentCard = testCards[1];", host);
+    if (payloads.at(-1).id !== 'd' || payloads.at(-1).deckIndex !== 2) throw new Error('passing did not advance to the next shared card');
+    await receive(host);
     host.advanceCard(false);
-    if (payloads.at(-1).id !== 'a' || payloads.at(-1).deckIndex !== 3) throw new Error('switching players repeated or skipped a card');
-    await guest.adoptSharedRoundDeck(payloads.at(-1));
-    guest.testLastCard = payloads.at(-1);
-    vm.runInContext("currentCard = testLastCard; warmUpEnabled = true; rebuildUnspentDeck = () => { throw new Error('shared round refilled'); };", guest);
+    await receive(guest);
+    guest.advanceCard(true);
+    await receive(host);
+    host.advanceCard(false);
+    if (payloads.at(-1).id !== 'a' || payloads.at(-1).deckIndex !== 5) throw new Error('switching players repeated or skipped a card');
+    await receive(guest);
+    if (vm.runInContext('roundStats.played !== 5 || roundStats.passed !== 2', guest)) {
+        throw new Error('shared progress did not include both players’ turns');
+    }
+    const rejoined = player();
+    await receive(rejoined);
+    if (vm.runInContext("roundStats.played !== 5 || roundStats.passed !== 2 || passedCardIds.join(',') !== 'e,c'", rejoined)) {
+        throw new Error('rejoining did not restore shared progress and passes');
+    }
+    const explicitPayload = guest.buildSharedCardPayload({
+        ...payloads.at(-1), module: 'explicit', prompt: 'private'
+    });
+    if (explicitPayload.prompt || explicitPayload.passedCardIds.join(',') !== 'e,c') {
+        throw new Error('After Hours cards did not privately sync shared passes');
+    }
+    vm.runInContext("warmUpEnabled = true; rebuildUnspentDeck = () => { throw new Error('shared round refilled'); };", guest);
     guest.advanceCard(true);
     if (vm.runInContext('currentCard !== null || unspentDeck.length !== 0', guest)) {
         throw new Error('shared round did not finish after the final pass');
     }
-    if (payloads.map(card => card.id).join(',') !== 'c,b,a') throw new Error('shared cards repeated');
+    if (payloads.map(card => card.id).join(',') !== 'e,d,c,b,a') throw new Error('shared cards repeated');
     if (completions.length !== 1 || completions[0].conversationComplete !== true || completions[0].deckRoundId !== 'round-1'
-        || completions[0].startedBy !== 'guest') throw new Error('shared completion was not published');
+        || completions[0].startedBy !== 'guest' || completions[0].played !== 5 || completions[0].passed !== 3) {
+        throw new Error('shared completion did not include all five cards and three passes');
+    }
+    if (!guest.testPrompt.children.some(element => element.textContent === 'You played 5 cards and passed 3.')) {
+        throw new Error('conversation summary did not show the shared totals');
+    }
     if (!guest.testPrompt.children.some(element => element.textContent === 'Start new conversation')
         || !guest.testPrompt.children.some(element => element.textContent === 'Choose a different game')) {
         throw new Error('conversation completion is missing next-round choices');
@@ -1967,9 +2008,26 @@ check('shared round skips do not repeat and alternating players finish the same 
     if (!replay) throw new Error('missed-question replay is unavailable');
     await replay.onclick();
     const replayDeck = publishedDecks.at(-1);
-    if (!replayDeck || replayDeck.ids.length !== 2 || !replayDeck.ids.includes('a') || !replayDeck.ids.includes('c')
+    if (!replayDeck || replayDeck.ids.length !== 3 || !replayDeck.ids.includes('a') || !replayDeck.ids.includes('c') || !replayDeck.ids.includes('e')
         || payloads.at(-1).deckRoundId !== replayDeck.id || payloads.at(-1).deckIndex !== 1) {
         throw new Error('missed-question replay did not publish its new shared deck before drawing');
+    }
+
+    const first = player();
+    const second = player();
+    vm.runInContext("unspentDeck = [...testCards]; sharedDeckRound = { id: 'round-1', total: 5 };", first);
+    first.drawNextCard();
+    for (let index = 1; index <= 5; index++) {
+        const advancing = index % 2 ? second : first;
+        // Firebase omits empty arrays when returning a snapshot.
+        if (payloads.at(-1).passedCardIds?.length === 0) delete payloads.at(-1).passedCardIds;
+        await receive(advancing);
+        advancing.advanceCard(false);
+    }
+    const completedWithoutPasses = completions.at(-1);
+    if (completedWithoutPasses.played !== 5 || completedWithoutPasses.passed !== 0
+        || !second.testPrompt.children.some(element => element.textContent === 'You played 5 cards and passed 0.')) {
+        throw new Error('five-card conversation without passes did not show the correct shared total');
     }
 });
 
@@ -2555,7 +2613,7 @@ check('room guests follow shared starts and wait for their After Hours permissio
             partnerConnected: false, currentRoomGameMode: null, currentRoomGameModeLoaded: false,
             simpleRoomLoadError: null, roomDisplayNames: {}, playerNames: {}, roomExplicitConsent: {},
             currentCard: null, browseMode: false, masterDatabase: [], lastSyncedAt: null,
-            sharedDeckRound: null, unspentDeck: [], roundStats: {},
+            sharedDeckRound: null, unspentDeck: [], roundStats: {}, passedCardIds: [],
             detachRoomAccessListeners: noop, startRoomPresence: noop, renderPresenceIndicator: noop,
             renderCard: card => events.push(`card:${card.id}`), adoptSharedRoundDeck: noop,
             setCardActionStatus: noop, updateSyncStatus: noop, attachPrivateRevealListener: noop,
@@ -2613,9 +2671,10 @@ check('room guests follow shared starts and wait for their After Hours permissio
     if (!guess.events.includes('guess') || !guess.overlaysClosed()) throw new Error('You Get Me did not open for the guest');
     const finished = createDevice();
     finished.emit('gameMode', 'conversation');
-    finished.emit('activeCard', { conversationComplete: true, deckRoundId: 'deck', startedBy: 'host', played: 5, passed: 1 });
+    finished.emit('activeCard', { conversationComplete: true, deckRoundId: 'deck', startedBy: 'host', played: 5, passed: 1, passedCardIds: ['last'] });
     if (!finished.events.includes('complete:true:false') || !finished.overlaysClosed()
-        || finished.context.roundStats.played !== 5 || finished.context.roundStats.passed !== 1) {
+        || finished.context.roundStats.played !== 5 || finished.context.roundStats.passed !== 1
+        || finished.context.passedCardIds.join(',') !== 'last') {
         throw new Error('Guest did not see the shared conversation completion');
     }
 
@@ -2706,6 +2765,45 @@ check('round-end chooser opens each game setup without leaving the room', () => 
     for (const game of ['conversation', 'guess-me', 'curious', 'experience']) context.chooseRoundGame(game);
     if (events.join(',') !== 'open,close,conversation,close,guess-me,close,curious,close,experience' || !context.window.roomRef) {
         throw new Error('chooser did not route to the selected setup in the existing room');
+    }
+});
+
+check('ended You Get Me offers both players a game choice without leaving the room', async () => {
+    const source = fs.readFileSync('js/app-logic.js', 'utf8');
+    const render = source.slice(source.indexOf('async function renderGuessMe(gm)'), source.indexOf('\nwindow.renderGuessMe = renderGuessMe;'));
+    for (const role of ['host', 'partner']) {
+        const node = () => ({
+            children: [], append(...children) { this.children.push(...children); },
+            appendChild(child) { this.children.push(child); },
+            replaceChildren() { this.children = []; }, setAttribute() {}
+        });
+        const view = node();
+        let opened = 0;
+        let left = 0;
+        const room = {};
+        const context = vm.createContext({
+            window: { currentRoomRole: role, roomRef: room },
+            document: { getElementById: () => view, createElement: node },
+            roomDisplayNames: { host: { name: 'A' }, partner: { name: 'B' } },
+            openRoundGameChooser: () => { opened++; },
+            leaveGuessMeRoom: () => { left++; }
+        });
+        vm.runInContext(render, context);
+        await context.renderGuessMe({
+            status: 'ended', length: 5, currentIndex: 2,
+            submissionStatus: { resolved: true }, scores: { host: 1, partner: 2 }
+        });
+        const card = view.children[1];
+        const summary = card.children[0].children.find(child => child.textContent?.startsWith('Completed'));
+        const choose = card.children.find(child => child.textContent === 'Choose a game');
+        const leave = card.children.find(child => child.textContent === 'Leave game');
+        if (!choose || !leave || summary?.textContent !== 'Completed 3 of 5 questions. A: 1 correct · B: 2 correct (3 total).') {
+            throw new Error(`${role} did not see partial results and both available actions`);
+        }
+        choose.onclick();
+        if (opened !== 1 || left !== 0 || context.window.roomRef !== room) {
+            throw new Error(`${role} could not choose another game while staying in the room`);
+        }
     }
 });
 
