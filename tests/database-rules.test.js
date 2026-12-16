@@ -268,6 +268,25 @@ async function main() {
         ));
         await assertSucceeds(get(ref(partnerForJoin, `rooms/${joinRoomCode}/gameMode`)));
         await assertSucceeds(set(ref(partnerForJoin, `rooms/${joinRoomCode}/guessMe/partnerReady`), true));
+        await assertSucceeds(get(ref(hostForJoin, `rooms/${joinRoomCode}/joinRequests/joining-partner`)));
+        await assertSucceeds(set(ref(hostForJoin, `rooms/${joinRoomCode}/guessMe/status`), 'lobby'));
+        const automaticStart = {
+            'guessMe/questionIds': ['ygm-001'],
+            'guessMe/length': 1,
+            'guessMe/currentIndex': 0,
+            'guessMe/question': { id: 'ygm-001', prompt: 'Question?', options: ['A', 'B', 'C', 'D'], category: 'test' },
+            'guessMe/answererUid': 'joining-host',
+            'guessMe/predictorUid': 'joining-partner',
+            'guessMe/answer': null,
+            'guessMe/guess': null,
+            'guessMe/submissionStatus/answerSubmitted': false,
+            'guessMe/submissionStatus/guessSubmitted': false,
+            'guessMe/submissionStatus/resolved': false,
+            'guessMe/submissionStatus/scored': false,
+            'guessMe/status': 'playing'
+        };
+        await assertFails(update(ref(partnerForJoin, `rooms/${joinRoomCode}`), automaticStart));
+        await assertSucceeds(update(ref(hostForJoin, `rooms/${joinRoomCode}`), automaticStart));
 
         const adultBase = 'rooms/defghijklmnopqrstuvwxy';
         const adultHost = environment.authenticatedContext('adult-host').database();
@@ -338,6 +357,17 @@ async function main() {
         await assertSucceeds(set(ref(partner, switchPath), { by: 'partner-uid', label: 'Heat pack', at: Date.now() }));
         await assertSucceeds(update(ref(host, switchPath), { status: 'declined' }));
         await assertSucceeds(remove(ref(partner, switchPath)));
+        const consentRequest = { by: 'host-uid', label: 'After Hours consent', at: Date.now() };
+        const consentClaim = await assertSucceeds(runTransaction(ref(host, switchPath),
+            current => current === null ? consentRequest : undefined));
+        if (!consentClaim.committed) throw new Error('After Hours consent request was not created');
+        const consentResponse = await assertSucceeds(runTransaction(ref(partner, switchPath), current =>
+            current === null ? null : current.by === consentRequest.by && current.at === consentRequest.at
+                ? { ...current, status: 'approved' } : undefined));
+        if (!consentResponse.committed || consentResponse.snapshot.val()?.status !== 'approved') {
+            throw new Error('After Hours consent request was not approved');
+        }
+        await assertSucceeds(remove(ref(host, switchPath)));
 
         const lockPath = `rooms/${roomCode}/roundStart`;
         await assertSucceeds(set(ref(host, lockPath), { by: 'host-uid', at: Date.now() }));

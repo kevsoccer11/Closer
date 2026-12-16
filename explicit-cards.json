@@ -21637,6 +21637,141 @@
       "contextType": "fantasy",
       "promptStyle": "question",
       "pillar": "afterhours"
-    }
+    },
+    {
+      "id": "kink-conversation-004",
+      "module": "explicit",
+      "category": "Kink Negotiation & Boundaries",
+      "intensity": 2,
+      "prompt": "How do you feel about the idea of pain during sex: unappealing, intriguing, or somewhere in between?",
+      "contextType": "preference",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-005",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "Is there something you might want to try once, with no expectation of doing it again?",
+      "contextType": "discovery",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-006",
+      "module": "explicit",
+      "category": "Kink Negotiation & Boundaries",
+      "intensity": 2,
+      "prompt": "Is there something appealing in theory that would need more trust before you'd consider trying it?",
+      "contextType": "trust",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-007",
+      "module": "explicit",
+      "category": "Past Experiences",
+      "intensity": 2,
+      "prompt": "Is there a past intimate experience you'd like to bring into our relationship, or one you wouldn't want to repeat?",
+      "contextType": "reflection",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-008",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "What sounds appealing or risky to you about letting someone else take the lead?",
+      "contextType": "reflection",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-009",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "Have you ever noticed a feeling of leading or following outside an explicit setting? What was it like?",
+      "contextType": "reflection",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-010",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "Does your interest in leading or following feel connected to your everyday life, or like a break from it?",
+      "contextType": "reflection",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-011",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "If a power dynamic interested us both, what might feel like a natural starting point for each of us?",
+      "contextType": "discovery",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-012",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "Has anything you've read or watched about kink stayed with you? What stood out?",
+      "contextType": "reflection",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-013",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "From zero to ten, how curious do you feel about exploring BDSM right now?",
+      "contextType": "discovery",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-014",
+      "module": "explicit",
+      "category": "Fantasies & Desires",
+      "intensity": 2,
+      "prompt": "Have you ever kept a fantasy private because it felt too edgy to share? How did keeping it feel?",
+      "contextType": "vulnerability",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-015",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "Is there something you've wondered about trying but assumed I wouldn't be interested in?",
+      "contextType": "discovery",
+      "promptStyle": "question",
+      "pillar": "afterhours"
+    },
+    { "id": "stories-afterhours-001", "module": "explicit", "category": "Past Experiences", "intensity": 2, "prompt": "What do you remember thinking the first time you saw me undressed, if you'd like to share?", "contextType": "story", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "stories-afterhours-002", "module": "explicit", "category": "Communication & Boundaries", "intensity": 2, "prompt": "Is there something you've wanted to say during intimacy but held back? What would make it easier to share?", "contextType": "vulnerability", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "stories-afterhours-003", "module": "explicit", "category": "Desire & Initiation", "intensity": 2, "prompt": "Can you recall a time you wanted intimacy with me but didn't say so? What was going through your mind?", "contextType": "story", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "stories-afterhours-004", "module": "explicit", "category": "Explicit Sexual Communication & Exploration", "intensity": 2, "prompt": "What words, if any, would you enjoy hearing when you're close to orgasm?", "contextType": "preference", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "stories-afterhours-005", "module": "explicit", "category": "Fantasies & Desires", "intensity": 2, "prompt": "Imagine an intimate evening we'd both enjoy. What setting and first words come to mind?", "contextType": "fantasy", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "stories-afterhours-006", "module": "explicit", "category": "Group & Multi-Partner Play", "intensity": 3, "prompt": "If we agreed to an encounter involving another consenting adult, what details would you want shared afterward, if any?", "contextType": "consent", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "stories-afterhours-007", "module": "explicit", "category": "Turn-Offs & Dislikes", "intensity": 2, "prompt": "What is something often presented as sexy that doesn't appeal to you, and what does instead?", "contextType": "preference", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "stories-afterhours-008", "module": "explicit", "category": "Aftercare & Connection", "intensity": 2, "prompt": "After an intimate experience, what would you most like to hear from me, if anything?", "contextType": "preference", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "wants-conversation-001", "module": "explicit", "category": "Communication & Boundaries", "intensity": 2, "prompt": "Have you ever wanted something specific during intimacy but gone along with something else? What would help you share your preference?", "contextType": "vulnerability", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "wants-conversation-002", "module": "explicit", "category": "Desire & Pleasure", "intensity": 2, "prompt": "What would you like less of in our intimate life, and what would you enjoy instead?", "contextType": "preference", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "wants-conversation-003", "module": "explicit", "category": "Fantasies & Desires", "intensity": 2, "prompt": "Has a dream ever left you curious about an intimate experience? Share only what feels comfortable.", "contextType": "fantasy", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "wants-conversation-004", "module": "explicit", "category": "Past Experiences", "intensity": 2, "prompt": "Is there an intimate desire you once had that no longer appeals to you? What changed, if you know?", "contextType": "reflection", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "wants-conversation-005", "module": "explicit", "category": "Desire & Pleasure", "intensity": 2, "prompt": "If we both wanted intimacy but only had a little time, what kind of connection would feel worthwhile to you?", "contextType": "preference", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "wants-conversation-006", "module": "explicit", "category": "Desire & Initiation", "intensity": 2, "prompt": "What would you like to hear at the beginning of an intimate moment, if anything?", "contextType": "preference", "promptStyle": "question", "pillar": "afterhours" },
+    { "id": "wants-conversation-007", "module": "explicit", "category": "Communication & Boundaries", "intensity": 2, "prompt": "If I wasn't interested in an intimate suggestion, how would you prefer I tell you while respecting both our feelings?", "contextType": "consent", "promptStyle": "question", "pillar": "afterhours" }
   ]
 }

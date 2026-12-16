@@ -1,5 +1,5 @@
 {
-  "total": 7448,
+  "total": 7555,
   "questions": [
     {
       "id": "sec-001",
@@ -59583,6 +59583,862 @@
       "category": "BDSM & Power Exchange",
       "intensity": 4,
       "prompt": "Are there imagined character relationships that appeal to you as role-play, and what draws you to them?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-004",
+      "module": "explicit",
+      "category": "Kink Negotiation & Boundaries",
+      "intensity": 2,
+      "prompt": "How do you feel about the idea of pain during sex: unappealing, intriguing, or somewhere in between?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-005",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "Is there something you might want to try once, with no expectation of doing it again?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-006",
+      "module": "explicit",
+      "category": "Kink Negotiation & Boundaries",
+      "intensity": 2,
+      "prompt": "Is there something appealing in theory that would need more trust before you'd consider trying it?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-007",
+      "module": "explicit",
+      "category": "Past Experiences",
+      "intensity": 2,
+      "prompt": "Is there a past intimate experience you'd like to bring into our relationship, or one you wouldn't want to repeat?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-008",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "What sounds appealing or risky to you about letting someone else take the lead?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-009",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "Have you ever noticed a feeling of leading or following outside an explicit setting? What was it like?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-010",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "Does your interest in leading or following feel connected to your everyday life, or like a break from it?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-011",
+      "module": "explicit",
+      "category": "BDSM & Power Exchange",
+      "intensity": 2,
+      "prompt": "If a power dynamic interested us both, what might feel like a natural starting point for each of us?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-012",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "Has anything you've read or watched about kink stayed with you? What stood out?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-013",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "From zero to ten, how curious do you feel about exploring BDSM right now?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-014",
+      "module": "explicit",
+      "category": "Fantasies & Desires",
+      "intensity": 2,
+      "prompt": "Have you ever kept a fantasy private because it felt too edgy to share? How did keeping it feel?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "kink-conversation-015",
+      "module": "explicit",
+      "category": "Kink & Exploration",
+      "intensity": 2,
+      "prompt": "Is there something you've wondered about trying but assumed I wouldn't be interested in?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-conversation-001",
+      "module": "life",
+      "category": "Early Relationship Discovery",
+      "intensity": 2,
+      "prompt": "What did you tell someone the first time you mentioned me, and what made you bring me up?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-002",
+      "module": "life",
+      "category": "Early Relationship Discovery",
+      "intensity": 2,
+      "prompt": "Was there something you almost said to me early on but held back? What stopped you?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-003",
+      "module": "life",
+      "category": "Growing Up Stories",
+      "intensity": 2,
+      "prompt": "At sixteen, what did you imagine your life would look like, and which parts still feel true to you?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-004",
+      "module": "life",
+      "category": "Values & Identity",
+      "intensity": 2,
+      "prompt": "Who shaped your earliest idea of what love should look like, and how has your view changed?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-005",
+      "module": "life",
+      "category": "Values & Identity",
+      "intensity": 2,
+      "prompt": "What part of yourself do you think I might underestimate, and what would you like me to notice?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-006",
+      "module": "life",
+      "category": "Body Image & Vulnerability",
+      "intensity": 2,
+      "prompt": "Is there a compliment about your body you've wished someone would give you? What would make it meaningful?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-007",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 2,
+      "prompt": "What is something about yourself you've learned to appreciate that you once struggled to accept?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-008",
+      "module": "life",
+      "category": "Communication & Boundaries",
+      "intensity": 2,
+      "prompt": "What question do you wish I would ask you more often, and what might it open up?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-009",
+      "module": "life",
+      "category": "Trust & Emotional Safety",
+      "intensity": 2,
+      "prompt": "When you go quiet during a difficult moment, what would you want me to understand or do?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-010",
+      "module": "life",
+      "category": "Conflict & Repair",
+      "intensity": 3,
+      "prompt": "Is there an issue between us we've avoided discussing? What would help us approach it gently?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-011",
+      "module": "life",
+      "category": "Trust & Emotional Safety",
+      "intensity": 3,
+      "prompt": "Is there a hurt between us that you forgave quietly but would still like me to understand?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-012",
+      "module": "life",
+      "category": "Our Story",
+      "intensity": 2,
+      "prompt": "What is a sound I make that you think you'd recognize in the dark, and what does it remind you of?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-013",
+      "module": "life",
+      "category": "Joy & Appreciation",
+      "intensity": 1,
+      "prompt": "What is a small thing I do at home that you think you'd miss, and when do you notice it most?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-014",
+      "module": "life",
+      "category": "Our Story",
+      "intensity": 2,
+      "prompt": "Tell me about a time you were showing off for me. What were you hoping I'd notice?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-015",
+      "module": "life",
+      "category": "Future & Growth",
+      "intensity": 2,
+      "prompt": "What is one thing you'd like to be different between us by next month, and what small step could help?",
+      "pillar": "together"
+    },
+    {
+      "id": "stories-conversation-016",
+      "module": "life",
+      "category": "Future & Growth",
+      "intensity": 2,
+      "prompt": "What is a story you hope we'll be able to tell about ourselves ten years from now?",
+      "pillar": "together"
+    },
+    {
+      "id": "stories-conversation-017",
+      "module": "life",
+      "category": "Adventure & Travel",
+      "intensity": 1,
+      "prompt": "Imagine a trip we haven't taken yet. What would the second evening look like?",
+      "pillar": "spark"
+    },
+    {
+      "id": "stories-conversation-018",
+      "module": "life",
+      "category": "Our Story",
+      "intensity": 2,
+      "prompt": "When did you last feel proud of me, and what happened in that moment?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-019",
+      "module": "life",
+      "category": "Trust & Emotional Safety",
+      "intensity": 2,
+      "prompt": "What is something you've wanted to ask for when you need reassurance, but found hard to say?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-020",
+      "module": "life",
+      "category": "Our Story",
+      "intensity": 2,
+      "prompt": "What was a night that changed something between us, and what felt different afterward?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-conversation-021",
+      "module": "life",
+      "category": "Affection & Touch",
+      "intensity": 1,
+      "prompt": "How would you like to be held for comfort when sex isn't on your mind?",
+      "pillar": "heat"
+    },
+    {
+      "id": "stories-conversation-022",
+      "module": "life",
+      "category": "Our Story",
+      "intensity": 2,
+      "prompt": "What have you learned from me that you haven't had a chance to tell me about?",
+      "pillar": "closer"
+    },
+    {
+      "id": "stories-afterhours-001",
+      "module": "explicit",
+      "category": "Past Experiences",
+      "intensity": 2,
+      "prompt": "What do you remember thinking the first time you saw me undressed, if you'd like to share?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-afterhours-002",
+      "module": "explicit",
+      "category": "Communication & Boundaries",
+      "intensity": 2,
+      "prompt": "Is there something you've wanted to say during intimacy but held back? What would make it easier to share?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-afterhours-003",
+      "module": "explicit",
+      "category": "Desire & Initiation",
+      "intensity": 2,
+      "prompt": "Can you recall a time you wanted intimacy with me but didn't say so? What was going through your mind?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-afterhours-004",
+      "module": "explicit",
+      "category": "Explicit Sexual Communication & Exploration",
+      "intensity": 2,
+      "prompt": "What words, if any, would you enjoy hearing when you're close to orgasm?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-afterhours-005",
+      "module": "explicit",
+      "category": "Fantasies & Desires",
+      "intensity": 2,
+      "prompt": "Imagine an intimate evening we'd both enjoy. What setting and first words come to mind?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-afterhours-006",
+      "module": "explicit",
+      "category": "Group & Multi-Partner Play",
+      "intensity": 3,
+      "prompt": "If we agreed to an encounter involving another consenting adult, what details would you want shared afterward, if any?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-afterhours-007",
+      "module": "explicit",
+      "category": "Turn-Offs & Dislikes",
+      "intensity": 2,
+      "prompt": "What is something often presented as sexy that doesn't appeal to you, and what does instead?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "stories-afterhours-008",
+      "module": "explicit",
+      "category": "Aftercare & Connection",
+      "intensity": 2,
+      "prompt": "After an intimate experience, what would you most like to hear from me, if anything?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "future-past-conversation-001",
+      "module": "life",
+      "category": "Adventure & Travel",
+      "intensity": 1,
+      "prompt": "Where would you love to watch a sunrise together, and what would make that morning memorable?",
+      "pillar": "spark"
+    },
+    {
+      "id": "future-past-conversation-002",
+      "module": "life",
+      "category": "Future & Growth",
+      "intensity": 1,
+      "prompt": "What would you like to accomplish in the next year that has nothing to do with work?",
+      "pillar": "together"
+    },
+    {
+      "id": "future-past-conversation-003",
+      "module": "life",
+      "category": "Home & Daily Life",
+      "intensity": 1,
+      "prompt": "If we could design a room in a future home together, what would it be for and what would it feel like?",
+      "pillar": "together"
+    },
+    {
+      "id": "future-past-conversation-004",
+      "module": "life",
+      "category": "Adventure & Travel",
+      "intensity": 1,
+      "prompt": "What kind of trip would you plan around the evenings, and what would we do after dark?",
+      "pillar": "spark"
+    },
+    {
+      "id": "future-past-conversation-005",
+      "module": "life",
+      "category": "Home & Daily Life",
+      "intensity": 1,
+      "prompt": "What would your ideal recurring Sunday together look like from morning to evening?",
+      "pillar": "together"
+    },
+    {
+      "id": "future-past-conversation-006",
+      "module": "life",
+      "category": "Community & Local Life",
+      "intensity": 1,
+      "prompt": "What kind of place would you like us to become regulars at, and what would keep us coming back?",
+      "pillar": "together"
+    },
+    {
+      "id": "future-past-conversation-007",
+      "module": "life",
+      "category": "Home & Daily Life",
+      "intensity": 1,
+      "prompt": "Imagine our fridge door a year from now. What photos, notes, or reminders would you hope to see?",
+      "pillar": "together"
+    },
+    {
+      "id": "future-past-conversation-008",
+      "module": "life",
+      "category": "Health & Support",
+      "intensity": 2,
+      "prompt": "After we've both had a difficult week, what would a restorative end to it look like for you?",
+      "pillar": "closer"
+    },
+    {
+      "id": "future-past-conversation-009",
+      "module": "life",
+      "category": "Future & Growth",
+      "intensity": 1,
+      "prompt": "What small thing would you hope we're still doing together at eighty, if we're lucky enough to get there?",
+      "pillar": "together"
+    },
+    {
+      "id": "future-past-conversation-010",
+      "module": "life",
+      "category": "Joy & Appreciation",
+      "intensity": 1,
+      "prompt": "What moment of ours would you like captured in a future photo, and what would be happening around us?",
+      "pillar": "closer"
+    },
+    {
+      "id": "future-past-conversation-011",
+      "module": "life",
+      "category": "Home & Daily Life",
+      "intensity": 1,
+      "prompt": "Is there something you'd like us to do in our current home before we eventually leave it, if we ever do?",
+      "pillar": "together"
+    },
+    {
+      "id": "future-past-conversation-012",
+      "module": "life",
+      "category": "Past Experiences",
+      "intensity": 2,
+      "prompt": "Is there a place you visited with someone before we met that you'd like to return to with me? What draws you back?",
+      "pillar": "closer"
+    },
+    {
+      "id": "future-past-conversation-013",
+      "module": "life",
+      "category": "Past Experiences",
+      "intensity": 2,
+      "prompt": "Was there a routine in a past relationship that you enjoyed and would like to bring into your life again?",
+      "pillar": "closer"
+    },
+    {
+      "id": "future-past-conversation-014",
+      "module": "life",
+      "category": "Dating Stories",
+      "intensity": 2,
+      "prompt": "Tell me about a time someone pursued you romantically. How did their attention feel to you?",
+      "pillar": "closer"
+    },
+    {
+      "id": "future-past-conversation-015",
+      "module": "life",
+      "category": "Regrets & Reflection",
+      "intensity": 2,
+      "prompt": "Is there something you declined in the past that you might be open to now? What has changed?",
+      "pillar": "closer"
+    },
+    {
+      "id": "future-past-conversation-016",
+      "module": "life",
+      "category": "Dating Stories",
+      "intensity": 2,
+      "prompt": "Did a past trip with someone set a standard for travel you still value? What made it special?",
+      "pillar": "closer"
+    },
+    {
+      "id": "parenthood-conversation-001",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If you became a parent, what parts of yourself would you want to keep, and what might change?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-002",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "Has your interest in having children changed over time? What influenced it?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-003",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If we wanted children, how many might you imagine, and would age gaps matter to you?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-004",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 1,
+      "prompt": "If we were naming a child, is there a name you'd especially love or rule out? Why?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-005",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "What would you hope a young child in your care learns before starting school?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-006",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "What concerns, if any, come up for you when you imagine being responsible for a child?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-007",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If we cared for a newborn, what support would you want during the first night at home?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-008",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If we raised a child, what would matter most to you about their experience at school?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-009",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "How would you want us to respond if a child in our care became overwhelmed in public?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-010",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 1,
+      "prompt": "What kind of trip would you enjoy taking with a child in your life, and why?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-011",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 1,
+      "prompt": "If we raised a child, what family tradition would you like to start with them?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-012",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "What would you hope a child in your life notices about how we care for each other?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-013",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If a child were part of our household, what house rule would matter to you and why?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-014",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If you cared for a child, what would you hope they'd remember about their childhood as an adult?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-015",
+      "module": "life",
+      "category": "Family Planning & Reproductive Health",
+      "intensity": 2,
+      "prompt": "If one of us gave birth, what words or support would help them feel cared for during the experience?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-016",
+      "module": "life",
+      "category": "Family Planning & Reproductive Health",
+      "intensity": 2,
+      "prompt": "If we were expecting a baby, how would you feel about learning its sex before birth?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-017",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If a child in our care were becoming an adult, what would you hope for them as they found their own path?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-018",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 2,
+      "prompt": "If a child we'd raised moved out, how might we support their independence and adjust ourselves?",
+      "pillar": "together"
+    },
+    {
+      "id": "parenthood-conversation-019",
+      "module": "life",
+      "category": "Family & Community",
+      "intensity": 1,
+      "prompt": "If we welcomed a child into our family, what would you want to say to them when you first met?",
+      "pillar": "together"
+    },
+    {
+      "id": "personal-needs-001",
+      "module": "life",
+      "category": "Health & Wellness",
+      "intensity": 1,
+      "prompt": "After a long week, how would you spend a free afternoon with nothing required of you?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-002",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 2,
+      "prompt": "How much time alone feels right for you in a typical week, and what do you like to do with it?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-003",
+      "module": "life",
+      "category": "Casual & Everyday",
+      "intensity": 1,
+      "prompt": "If you had a whole day without your phone, how would you want to spend it?",
+      "pillar": "spark"
+    },
+    {
+      "id": "personal-needs-004",
+      "module": "life",
+      "category": "Values & Identity",
+      "intensity": 2,
+      "prompt": "What is a need you have that is just for you, separate from what anyone else expects?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-005",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 2,
+      "prompt": "What kinds of moments make you feel capable or competent?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-006",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 2,
+      "prompt": "Is there something you've wanted for years but haven't acted on? What has held you back?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-007",
+      "module": "life",
+      "category": "Health & Wellness",
+      "intensity": 1,
+      "prompt": "What tends to drain your energy fastest during an ordinary week?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-008",
+      "module": "life",
+      "category": "Home & Daily Life",
+      "intensity": 1,
+      "prompt": "What helps turn a difficult morning around for you?",
+      "pillar": "together"
+    },
+    {
+      "id": "personal-needs-009",
+      "module": "life",
+      "category": "Home & Daily Life",
+      "intensity": 1,
+      "prompt": "What does a room need to feel like for you to think clearly or concentrate?",
+      "pillar": "together"
+    },
+    {
+      "id": "personal-needs-010",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 1,
+      "prompt": "If you could protect one hour each week for yourself, what would you want to use it for?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-011",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 2,
+      "prompt": "Is there a small wish that feels silly to say aloud, even though it matters to you?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-012",
+      "module": "life",
+      "category": "Learning & Curiosity",
+      "intensity": 1,
+      "prompt": "What skill would you like to develop but haven't started yet? What might make starting easier?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-013",
+      "module": "life",
+      "category": "Trust & Emotional Safety",
+      "intensity": 2,
+      "prompt": "What would you like me to notice about how you're doing, even when you haven't brought it up?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-014",
+      "module": "life",
+      "category": "Money & Work",
+      "intensity": 1,
+      "prompt": "What would help you transition out of work mode in the first ten minutes after your day ends?",
+      "pillar": "together"
+    },
+    {
+      "id": "personal-needs-015",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 2,
+      "prompt": "Is there a need you've quietly been meeting on your own that you'd like to talk about?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-016",
+      "module": "life",
+      "category": "Health & Wellness",
+      "intensity": 1,
+      "prompt": "What conditions help you get a genuinely restful night's sleep?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-017",
+      "module": "life",
+      "category": "Health & Support",
+      "intensity": 2,
+      "prompt": "If you needed care for a week, what would help you feel comfortable and respected?",
+      "pillar": "together"
+    },
+    {
+      "id": "personal-needs-018",
+      "module": "life",
+      "category": "Personal Growth & Boundaries",
+      "intensity": 2,
+      "prompt": "Is there a part of your life or yourself you'd like to reclaim? What do you miss about it?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-019",
+      "module": "life",
+      "category": "Values & Identity",
+      "intensity": 2,
+      "prompt": "What would you like to be known for by the people who know you well?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-020",
+      "module": "life",
+      "category": "Health & Wellness",
+      "intensity": 1,
+      "prompt": "What helps you feel ready for Monday when Sunday evening comes around?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-021",
+      "module": "life",
+      "category": "Communication & Boundaries",
+      "intensity": 2,
+      "prompt": "When you're angry, what kind of space or support helps you most before you're ready to talk?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-022",
+      "module": "life",
+      "category": "Health & Support",
+      "intensity": 2,
+      "prompt": "When you're feeling anxious, what kind of support helps, and what tends not to help?",
+      "pillar": "closer"
+    },
+    {
+      "id": "personal-needs-023",
+      "module": "life",
+      "category": "Future & Growth",
+      "intensity": 1,
+      "prompt": "Imagine an ordinary Tuesday afternoon ten years from now. What would you like to be doing?",
+      "pillar": "together"
+    },
+    {
+      "id": "wants-conversation-001",
+      "module": "explicit",
+      "category": "Communication & Boundaries",
+      "intensity": 2,
+      "prompt": "Have you ever wanted something specific during intimacy but gone along with something else? What would help you share your preference?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "wants-conversation-002",
+      "module": "explicit",
+      "category": "Desire & Pleasure",
+      "intensity": 2,
+      "prompt": "What would you like less of in our intimate life, and what would you enjoy instead?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "wants-conversation-003",
+      "module": "explicit",
+      "category": "Fantasies & Desires",
+      "intensity": 2,
+      "prompt": "Has a dream ever left you curious about an intimate experience? Share only what feels comfortable.",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "wants-conversation-004",
+      "module": "explicit",
+      "category": "Past Experiences",
+      "intensity": 2,
+      "prompt": "Is there an intimate desire you once had that no longer appeals to you? What changed, if you know?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "wants-conversation-005",
+      "module": "explicit",
+      "category": "Desire & Pleasure",
+      "intensity": 2,
+      "prompt": "If we both wanted intimacy but only had a little time, what kind of connection would feel worthwhile to you?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "wants-conversation-006",
+      "module": "explicit",
+      "category": "Desire & Initiation",
+      "intensity": 2,
+      "prompt": "What would you like to hear at the beginning of an intimate moment, if anything?",
+      "pillar": "afterhours"
+    },
+    {
+      "id": "wants-conversation-007",
+      "module": "explicit",
+      "category": "Communication & Boundaries",
+      "intensity": 2,
+      "prompt": "If I wasn't interested in an intimate suggestion, how would you prefer I tell you while respecting both our feelings?",
       "pillar": "afterhours"
     }
   ]

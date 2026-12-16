@@ -701,6 +701,10 @@ let guessMeListenerRefs = [];
 let guessMeRefreshInFlight = false;
 let guessMeRefreshPending = false;
 let guessMeReplayStarting = false;
+let guessMeInitializing = false;
+let guessMeLobbyStarting = false;
+let guessMeLobbyStartFailed = false;
+let guessMeLobbyStartError = '';
 function showGuessMeView() {
     document.body.classList.remove('landing');
     document.getElementById('compareFirstView')?.classList.add('hidden');
@@ -742,7 +746,7 @@ async function refreshGuessMeState() {
             const roomRef = window.roomRef;
             if (!roomRef) return;
             const paths = [
-                'status', 'length', 'vibe', 'currentIndex', 'hostReady', 'partnerReady',
+                'status', 'length', 'vibe', 'currentIndex',
                 'scores/host', 'scores/partner', 'question', 'answererUid', 'predictorUid',
                 'submissionStatus/answerSubmitted', 'submissionStatus/guessSubmitted',
                 'submissionStatus/resolved', 'submissionStatus/scored',
@@ -762,8 +766,6 @@ async function refreshGuessMeState() {
                 length: values.length,
                 vibe: values.vibe,
                 currentIndex: values.currentIndex,
-                hostReady: values.hostReady,
-                partnerReady: values.partnerReady,
                 scores: { host: values['scores/host'], partner: values['scores/partner'] },
                 question: values.question,
                 questionIds: values.questionIds,
@@ -796,7 +798,7 @@ function attachGuessMeListener() {
     let previousStatus = null;
     const paths = [
         'status', 'length', 'vibe', 'question', 'submissionStatus', 'currentIndex',
-        'hostReady', 'partnerReady', 'scores', 'replayVotes'
+        'scores', 'replayVotes'
     ];
     guessMeListener = snapshot => {
         if (snapshot.key === 'status') {
@@ -1010,11 +1012,7 @@ async function applyRoundSelection(selection, startLight = false, questionCount 
     }
     if (!browseMode && window.roomRef && isSeatedRoomMember()
         && selection.modules.includes('afterhours') && !isRoomExplicitAllowed()) {
-        const message = 'Both of you need to allow After Hours cards in this room first. Open the Room panel and tap Allow.';
-        const status = document.getElementById('roundBuilderStatus');
-        if (status) status.textContent = message;
-        showToast(message);
-        return false;
+        if (!(await requestAfterHoursConsent())) return false;
     }
     if (!browseMode && window.roomRef && isSeatedRoomMember()
         && !(await confirmRoomSwitch(describeRoundForSwitch()))) {
@@ -1390,23 +1388,73 @@ function buildSharedCardPayload(card) {
 }
 
 async function setExplicitConsent(allowed) {
-    if (!window.roomRef || !isSeatedRoomMember()) return;
+    if (!window.roomRef || !isSeatedRoomMember()) return false;
+    const room = window.roomRef;
+    const role = window.currentRoomRole;
     if (allowed && !hasExplicitAgeConfirmation()) {
         pendingExplicitRoomConsent = true;
         setModalOpen(document.getElementById('explicitAgeGate'), true);
-        return;
+        return false;
     }
     try {
-        if (allowed) await loadExplicitCards();
-        await window.roomRef.child(`explicitConsent/${window.currentRoomRole}`).set(allowed);
+        if (allowed && !(await loadExplicitCards())) throw new Error('Could not load After Hours cards.');
+        if (window.roomRef !== room || window.currentRoomRole !== role) throw new Error('The room changed. Try again.');
+        await room.child(`explicitConsent/${role}`).set(allowed);
         showToast(allowed ? 'After Hours cards allowed for you. They start once your partner allows them too.' : 'After Hours cards turned off for this room.');
+        return true;
     } catch (error) {
         console.error('Could not update After Hours consent:', error);
         showToast(`Could not update that setting: ${error.message}`);
+        return false;
     }
 }
 
 const SWITCH_REQUEST_TIMEOUT_MS = 60 * 1000;
+const AFTER_HOURS_CONSENT_REQUEST = 'After Hours consent';
+
+async function requestAfterHoursConsent() {
+    const room = window.roomRef;
+    const me = window.currentRoomRole;
+    const other = me === 'host' ? 'partner' : 'host';
+    const status = document.getElementById('roundBuilderStatus');
+    const fail = message => {
+        if (status) status.textContent = message;
+        showToast(message);
+        return false;
+    };
+    try {
+        const consent = (await room.child('explicitConsent').once('value')).val() || {};
+        if (window.roomRef !== room) return fail('The room changed. Choose your game again.');
+        if (consent[me] !== true) {
+            if (!hasExplicitAgeConfirmation()) {
+                if (!confirm('After Hours contains adult content. Confirm that you are at least 18 and allow After Hours questions in this room.')) {
+                    return fail('After Hours was not enabled.');
+                }
+                localStorage.setItem(EXPLICIT_AGE_CONFIRMATION_KEY, 'true');
+            }
+            if (!(await setExplicitConsent(true))) return fail('Could not enable After Hours for you. Try again.');
+        }
+        if (consent[other] !== true) {
+            if (roomPresence[other]?.online !== true) return fail('Your partner must be online to allow After Hours.');
+            const ref = room.child('switchRequest');
+            const uid = window.firebase?.auth().currentUser?.uid;
+            const result = await ref.transaction(current => current === null
+                ? { by: uid, label: AFTER_HOURS_CONSENT_REQUEST, at: Date.now() } : undefined);
+            if (!result.committed) return fail('Another room request is pending. Try again when it is finished.');
+            const otherName = roomDisplayNames[other]?.name || 'your partner';
+            if (!(await waitForRoomRequest(ref, AFTER_HOURS_CONSENT_REQUEST, otherName))) return false;
+        }
+        const updated = (await room.child('explicitConsent').once('value')).val() || {};
+        if (window.roomRef !== room || updated[me] !== true || updated[other] !== true) {
+            return fail('Both players must allow After Hours before starting.');
+        }
+        roomExplicitConsent = updated;
+        return true;
+    } catch (error) {
+        console.error('Could not request After Hours consent:', error);
+        return fail(`Could not request After Hours: ${error.message}`);
+    }
+}
 
 async function isRoomGameInProgress() {
     if (!window.roomRef) return false;
@@ -1485,13 +1533,19 @@ async function confirmRoomSwitchApproval(label) {
     const ref = window.roomRef.child('switchRequest');
     const otherName = roomDisplayNames[other]?.name || 'your partner';
     await ref.set({ by: uid, label, at: Date.now() });
+    return waitForRoomRequest(ref, label, otherName);
+}
+
+function waitForRoomRequest(ref, label, otherName) {
+    const isConsent = label === AFTER_HOURS_CONSENT_REQUEST;
     return new Promise(resolve => {
         const banner = document.createElement('div');
         banner.id = 'switchWaitBanner';
         banner.className = 'rejoin-banner';
         banner.setAttribute('role', 'status');
         const text = document.createElement('p');
-        text.textContent = `Waiting for ${otherName} to agree to switch to ${label}…`;
+        text.textContent = isConsent ? `Waiting for ${otherName} to allow After Hours…`
+            : `Waiting for ${otherName} to agree to switch to ${label}…`;
         const actions = document.createElement('div');
         const cancel = document.createElement('button');
         cancel.type = 'button';
@@ -1501,13 +1555,20 @@ async function confirmRoomSwitchApproval(label) {
         banner.append(text, actions);
         document.body.appendChild(banner);
         let done = false;
-        const finish = (result, message) => {
+        const finish = async (result, message) => {
             if (done) return;
             done = true;
             clearTimeout(timer);
             ref.off('value', handler);
             banner.remove();
-            ref.remove().catch(() => {});
+            try {
+                await ref.remove();
+            } catch (error) {
+                console.error('Could not clear the room request:', error);
+                showToast('Could not clear the room request. Check your connection and try again.');
+                resolve(false);
+                return;
+            }
             if (message) showToast(message);
             resolve(result);
         };
@@ -1515,7 +1576,8 @@ async function confirmRoomSwitchApproval(label) {
             const request = snapshot.val();
             if (!request) return;
             if (request.status === 'approved') finish(true);
-            else if (request.status === 'declined') finish(false, `${otherName} wants to keep playing the current game.`);
+            else if (request.status === 'declined') finish(false, isConsent
+                ? `${otherName} did not allow After Hours.` : `${otherName} wants to keep playing the current game.`);
         };
         const timer = setTimeout(() => finish(false, `${otherName} did not answer. Your current game continues.`), SWITCH_REQUEST_TIMEOUT_MS);
         cancel.onclick = () => finish(false);
@@ -1528,31 +1590,62 @@ function renderSwitchRequestBanner(request) {
     const uid = window.firebase?.auth().currentUser?.uid;
     if (!request || request.status || request.by === uid
         || !Number.isFinite(request.at) || Date.now() - request.at > SWITCH_REQUEST_TIMEOUT_MS) return;
+    const room = window.roomRef;
     const other = window.currentRoomRole === 'host' ? 'partner' : 'host';
     const name = roomDisplayNames[other]?.name || 'Your partner';
+    const isConsent = request.label === AFTER_HOURS_CONSENT_REQUEST;
     const banner = document.createElement('div');
     banner.id = 'switchApprovalBanner';
     banner.className = 'rejoin-banner';
     banner.setAttribute('role', 'alert');
     const text = document.createElement('p');
-    text.textContent = `${name} wants to switch to ${request.label}. Switch now?`;
+    text.textContent = isConsent
+        ? `${name} wants to play After Hours. Confirm you are 18 or older and allow After Hours questions in this room?`
+        : `${name} wants to switch to ${request.label}. Switch now?`;
     const actions = document.createElement('div');
-    const respond = status => {
+    const respond = async status => {
         banner.remove();
-        window.roomRef?.child('switchRequest').update({ status }).catch(error => {
+        try {
+            if (window.roomRef !== room) throw new Error('The room changed.');
+            const result = await room.child('switchRequest').transaction(current =>
+                current === null ? null : !current.status && current.by === request.by && current.at === request.at
+                    && current.label === request.label ? { ...current, status } : undefined);
+            if (!result?.committed || result.snapshot.val()?.status !== status) showToast('That room request is no longer active.');
+        } catch (error) {
             console.error('Could not answer the switch request:', error);
             showToast('Could not send your answer. Check your connection.');
-        });
+        }
     };
     const accept = document.createElement('button');
     accept.type = 'button';
     accept.className = 'btn-primary';
-    accept.textContent = 'Switch';
-    accept.onclick = () => respond('approved');
+    accept.textContent = isConsent ? 'I’m 18+ and allow' : 'Switch';
+    accept.onclick = async () => {
+        if (isConsent) {
+            accept.disabled = true;
+            decline.disabled = true;
+            try {
+                if (window.roomRef !== room) throw new Error('The room changed.');
+                localStorage.setItem(EXPLICIT_AGE_CONFIRMATION_KEY, 'true');
+                if (!(await setExplicitConsent(true))) {
+                    accept.disabled = false;
+                    decline.disabled = false;
+                    return;
+                }
+            } catch (error) {
+                console.error('Could not confirm After Hours:', error);
+                showToast(`Could not confirm After Hours: ${error.message}`);
+                accept.disabled = false;
+                decline.disabled = false;
+                return;
+            }
+        }
+        await respond('approved');
+    };
     const decline = document.createElement('button');
     decline.type = 'button';
     decline.className = 'btn-secondary';
-    decline.textContent = 'Keep playing';
+    decline.textContent = isConsent ? 'Not now' : 'Keep playing';
     decline.onclick = () => respond('declined');
     actions.append(accept, decline);
     banner.append(text, actions);
@@ -4785,6 +4878,7 @@ function startRoomPresence(roomCode, role) {
         roomPresence = snapshot.val() || {};
         renderPresenceIndicator();
         maybeStartInitialSimpleGame();
+        if (window.currentRoomRole === 'host' && currentRoomGameMode === 'guess-me') refreshGuessMeState();
         clearTimeout(presenceState.takeoverTimer);
         const refreshTurn = () => {
             if (!currentCard || browseMode) return;
@@ -5209,7 +5303,7 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
             if (mode.val() !== expectedGameMode) throw new Error('That room is not set up for You Get Me.');
         }
         connectToRoom(roomCode, 'partner');
-        if (askAfterHours) await setExplicitConsent(true);
+        if (askAfterHours && !(await setExplicitConsent(true))) throw new Error('Could not allow After Hours in the room. Try again in Connect.');
         renderPairManagement();
         return;
     }
@@ -5280,7 +5374,7 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
                     return;
                 }
                 connectToRoom(roomCode, 'partner');
-                if (askAfterHours) await setExplicitConsent(true);
+                if (askAfterHours && !(await setExplicitConsent(true))) throw new Error('Could not allow After Hours in the room. Try again in Connect.');
                 if (expectedGameMode && gameModeSnapshot.val() !== expectedGameMode) {
                     closeGuessMeSetup();
                     showHomeView();
@@ -5534,7 +5628,7 @@ async function saveSimpleSetup() {
         if (window.currentRoomRole === 'host' && !partnerConnected) {
             await window.roomRef.update({ adultRoom, afterHoursRequested });
         }
-        if (afterHoursRequested) await setExplicitConsent(true);
+        if (afterHoursRequested && !(await setExplicitConsent(true))) throw new Error('Could not allow After Hours in the room. Try again.');
         pendingSimplePlay = { game, settings, roomCode: window.currentRoomCode, autoStart };
         setModalOpen(document.getElementById('simpleSetupModal'), false);
         setModalOpen(document.getElementById('simpleRoomModal'), true);
@@ -6013,29 +6107,39 @@ async function loadGuessMeQuestion(requestedIndex) {
 }
 async function startGuessMeInRoom(selection) {
     if (!window.roomRef || window.currentRoomRole !== 'host') throw new Error('Only the host can start You Get Me.');
-    await window.roomRef.child('gameMode').set('guess-me');
-    await window.roomRef.update({
-        'guessMe/status': 'lobby',
-        'guessMe/length': selection.length,
-        'guessMe/vibe': selection.vibe,
-        'guessMe/hostReady': false,
-        'guessMe/partnerReady': false,
-        'guessMe/currentIndex': 0,
-        'guessMe/scores/host': 0,
-        'guessMe/scores/partner': 0,
-        'guessMe/questionIds': null,
-        'guessMe/question': null,
-        'guessMe/answer': null,
-        'guessMe/guess': null,
-        'guessMe/submissionStatus/answerSubmitted': false,
-        'guessMe/submissionStatus/guessSubmitted': false,
-        'guessMe/submissionStatus/resolved': false,
-        'guessMe/submissionStatus/scored': false
-    });
-    // Replay votes can only be cleared once a game is complete, so clearing them must not block starting.
-    await Promise.all(['host', 'partner'].map(seat =>
-        window.roomRef.child(`guessMe/replayVotes/${seat}`).remove().catch(() => {})));
-    await window.roomRef.child('guessMe/results').remove().catch(() => {});
+    guessMeInitializing = true;
+    guessMeLobbyStartFailed = false;
+    guessMeLobbyStartError = '';
+    let initialized = false;
+    try {
+        await window.roomRef.child('gameMode').set('guess-me');
+        await window.roomRef.update({
+            'guessMe/status': 'lobby',
+            'guessMe/length': selection.length,
+            'guessMe/vibe': selection.vibe,
+            'guessMe/hostReady': false,
+            'guessMe/partnerReady': false,
+            'guessMe/currentIndex': 0,
+            'guessMe/scores/host': 0,
+            'guessMe/scores/partner': 0,
+            'guessMe/questionIds': null,
+            'guessMe/question': null,
+            'guessMe/answer': null,
+            'guessMe/guess': null,
+            'guessMe/submissionStatus/answerSubmitted': false,
+            'guessMe/submissionStatus/guessSubmitted': false,
+            'guessMe/submissionStatus/resolved': false,
+            'guessMe/submissionStatus/scored': false
+        });
+        // Replay votes can only be cleared once a game is complete, so clearing them must not block starting.
+        await Promise.all(['host', 'partner'].map(seat =>
+            window.roomRef.child(`guessMe/replayVotes/${seat}`).remove().catch(() => {})));
+        await window.roomRef.child('guessMe/results').remove().catch(() => {});
+        initialized = true;
+    } finally {
+        guessMeInitializing = false;
+        if (initialized && currentRoomGameMode === 'guess-me') refreshGuessMeState();
+    }
 }
 window.startGuessMeInRoom = startGuessMeInRoom;
 
@@ -6115,6 +6219,10 @@ async function startGuessMeReplay(gm) {
     if (window.currentRoomRole !== 'host' || guessMeReplayStarting
         || gm.replayVotes?.host !== 'yes' || gm.replayVotes?.partner !== 'yes') return;
     guessMeReplayStarting = true;
+    guessMeInitializing = true;
+    guessMeLobbyStartFailed = false;
+    guessMeLobbyStartError = '';
+    let initialized = false;
     try {
         await ensureGuessMeQuestionBank();
         const ids = pickGuessMeQuestions(gm.length, gm.vibe);
@@ -6140,10 +6248,71 @@ async function startGuessMeReplay(gm) {
             'guessMe/replayVotes/partner': null
         });
         await window.roomRef.child('guessMe/results').remove().catch(() => {});
+        initialized = true;
     } catch (error) {
         reportGuessMeError(error);
     } finally {
+        guessMeInitializing = false;
         guessMeReplayStarting = false;
+        if (initialized && currentRoomGameMode === 'guess-me') refreshGuessMeState();
+    }
+}
+async function maybeStartGuessMeLobby(gm, retry = false) {
+    if (window.currentRoomRole !== 'host' || !window.roomRef || currentRoomGameMode !== 'guess-me'
+        || gm.status !== 'lobby' || guessMeInitializing || guessMeLobbyStarting
+        || (guessMeLobbyStartFailed && !retry) || roomPresence.partner?.online !== true) return;
+    const room = window.roomRef;
+    guessMeLobbyStarting = true;
+    guessMeLobbyStartFailed = false;
+    guessMeLobbyStartError = '';
+    try {
+        const [hostSnapshot, partnerSnapshot] = await Promise.all([
+            room.child('members/host').once('value'),
+            room.child('members/partner').once('value')
+        ]);
+        const hostUid = hostSnapshot.val();
+        const partnerUid = partnerSnapshot.val();
+        if (!hostUid || !partnerUid) return;
+        const request = (await room.child(`joinRequests/${partnerUid}`).once('value')).val();
+        if (request?.status !== 'approved') return;
+        const bank = await ensureGuessMeQuestionBank();
+        const ids = pickGuessMeQuestions(gm.length, gm.vibe);
+        if (ids.length !== gm.length) {
+            throw new Error(`Only ${ids.length} questions are available for this vibe. Choose a shorter round.`);
+        }
+        const card = bank.find(question => question.id === ids[0]);
+        if (!card) throw new Error('The first You Get Me question could not be found.');
+        const [status, mode, length, vibe] = await Promise.all([
+            room.child('guessMe/status').once('value'),
+            room.child('gameMode').once('value'),
+            room.child('guessMe/length').once('value'),
+            room.child('guessMe/vibe').once('value')
+        ]);
+        if (window.roomRef !== room || guessMeInitializing || status.val() !== 'lobby' || mode.val() !== 'guess-me'
+            || length.val() !== gm.length || vibe.val() !== gm.vibe
+            || roomPresence.partner?.online !== true) return;
+        await room.update({
+            'guessMe/questionIds': ids,
+            'guessMe/length': ids.length,
+            'guessMe/currentIndex': 0,
+            'guessMe/question': { id: card.id, prompt: card.question, options: card.options, category: card.category },
+            'guessMe/answererUid': hostUid,
+            'guessMe/predictorUid': partnerUid,
+            'guessMe/answer': null,
+            'guessMe/guess': null,
+            'guessMe/submissionStatus/answerSubmitted': false,
+            'guessMe/submissionStatus/guessSubmitted': false,
+            'guessMe/submissionStatus/resolved': false,
+            'guessMe/submissionStatus/scored': false,
+            'guessMe/status': 'playing'
+        });
+    } catch (error) {
+        guessMeLobbyStartFailed = true;
+        guessMeLobbyStartError = error.message;
+        reportGuessMeError(error);
+        if (window.roomRef === room && currentRoomGameMode === 'guess-me') refreshGuessMeState();
+    } finally {
+        guessMeLobbyStarting = false;
     }
 }
 async function transitionGuessMeStatus(nextStatus) {
@@ -6173,7 +6342,7 @@ async function renderGuessMe(gm) {
     const p = document.createElement('p');
     const questionCount = Array.isArray(gm.questionIds) ? gm.questionIds.length : gm.length;
     p.textContent = gm.status === 'lobby'
-        ? 'Ready check'
+        ? 'Waiting for players'
         : gm.status === 'complete'
             ? `${questionCount} questions played`
             : gm.status === 'ended'
@@ -6240,14 +6409,12 @@ async function renderGuessMe(gm) {
         const card = document.createElement('section'); card.className = 'continue-card';
         const icon = document.createElement('span'); icon.className='continue-icon'; icon.textContent='♡'; icon.setAttribute('aria-hidden','true');
         const content = document.createElement('div'); content.className = 'continue-content';
-        const label = document.createElement('span'); label.className = 'continue-label'; label.textContent = 'Ready check';
+        const label = document.createElement('span'); label.className = 'continue-label'; label.textContent = 'Room';
         const t = document.createElement('h2'); t.className = 'continue-title';
-        t.textContent = (isHost ? gm.hostReady : gm.partnerReady) ? 'You are ready ✓' : 'Mark yourself ready when you are set.';
-        const hostName = roomDisplayNames.host?.name || 'Player A';
-        const partnerName = roomDisplayNames.partner?.name || 'Player B';
+        t.textContent = 'Your game will start when both players join.';
         const readiness = document.createElement('p');
         readiness.className = 'round-builder-intro';
-        readiness.textContent = `${hostName}: ${gm.hostReady ? 'ready' : 'not ready'} · ${partnerName}: ${gm.partnerReady ? 'ready' : 'not ready'}`;
+        readiness.textContent = 'The host approves the join request before the game begins.';
         content.append(label, t, readiness);
         if (isHost && window.currentRoomCode) {
             const codeP = document.createElement('p');
@@ -6270,54 +6437,19 @@ async function renderGuessMe(gm) {
             };
             content.append(codeP, copyBtn);
         }
-        const readyBtn = document.createElement('button'); readyBtn.className='btn-primary';
-        const iAmReady = isHost ? gm.hostReady : gm.partnerReady;
-        readyBtn.textContent = iAmReady ? 'I need a moment' : "I'm ready";
-        readyBtn.onclick = async () => {
-            try {
-                const key = isHost ? 'hostReady' : 'partnerReady';
-                await window.roomRef.child(`guessMe/${key}`).set(!(isHost ? gm.hostReady : gm.partnerReady));
-            } catch (e) {
-                console.error('Could not update You Get Me ready status:', e);
-                reportGuessMeError(e);
-            }
-        };
-        const start = document.createElement('button'); start.className='btn-primary'; start.textContent='Start game';
-        start.classList.toggle('hidden', !isHost);
-        start.disabled = !(gm.hostReady && gm.partnerReady);
-        if (isHost && !(gm.hostReady && gm.partnerReady)) {
-            const waiting = [];
-            if (!gm.hostReady) waiting.push('you (tap "I\'m ready")');
-            if (!gm.partnerReady) waiting.push(partnerName);
-            const hint = document.createElement('p');
-            hint.className = 'round-builder-intro';
-            hint.textContent = `Start unlocks when both players are ready. Waiting on ${waiting.join(' and ')}.`;
-            content.appendChild(hint);
+        card.append(icon, content);
+        if (isHost && guessMeLobbyStartFailed) {
+            const error = document.createElement('p');
+            error.className = 'round-builder-status';
+            error.setAttribute('role', 'alert');
+            error.textContent = `Could not start You Get Me: ${guessMeLobbyStartError}`;
+            const retry = document.createElement('button');
+            retry.className = 'btn-primary';
+            retry.textContent = 'Retry starting game';
+            retry.onclick = () => maybeStartGuessMeLobby(gm, true);
+            card.append(error, retry);
         }
-        start.onclick = async () => {
-            start.disabled = true;
-            try {
-                if (!gm.hostReady || !gm.partnerReady) throw new Error('Both players must be ready before starting.');
-                await ensureGuessMeQuestionBank();
-                const ids = pickGuessMeQuestions(gm.length, gm.vibe);
-                if (!ids.length) throw new Error(`No You Get Me questions are available for the ${gm.vibe} vibe.`);
-                if (ids.length !== gm.length) {
-                    throw new Error(`Only ${ids.length} questions are available for this vibe. Choose a shorter round.`);
-                }
-                await window.roomRef.update({
-                    'guessMe/questionIds': ids,
-                    'guessMe/length': ids.length,
-                    'guessMe/currentIndex': 0,
-                    'guessMe/status': 'playing'
-                });
-                await loadGuessMeQuestion(0);
-            } catch (error) {
-                console.error('Could not start You Get Me:', error);
-                reportGuessMeError(error);
-                start.disabled = false;
-            }
-        };
-        card.append(icon, content, readyBtn, start);
+        maybeStartGuessMeLobby(gm);
         view.appendChild(card);
         const info = document.createElement('section'); info.className='categories-section';
         const ip = document.createElement('p'); ip.className='round-builder-intro';

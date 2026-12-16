@@ -1,7 +1,7 @@
 (() => {
     const labels = { O: 'Yes', M: 'Maybe', N: 'Not for me' };
     const experienceLabels = { H: 'I have', N: 'I haven’t', P: 'Prefer not to say' };
-    const questionCounts = { relationship: 80, sexual: 140, 'sexual-v2': 227, experience: 100, 'experience-lighthearted': 30, 'experience-original': 275, 'experience-added': 222 };
+    const questionCounts = { relationship: 93, sexual: 140, 'sexual-v2': 319, experience: 100, 'experience-lighthearted': 30, 'experience-original': 275, 'experience-added': 309 };
     const experienceCategories = [
         ['sexual', 'Sexual experiences'], ['lighthearted', 'Lighthearted'],
         ['romance', 'Romance'], ['embarrassing', 'Embarrassing Confessions'],
@@ -13,6 +13,12 @@
     ];
     window.getExperienceCategories = () => experienceCategories.map(([id, name]) => [id, name]);
     const legacySexualCount = 140;
+    const legacyRelationshipCount = 80;
+    const retiredQuestions = new Set([
+        151, 152, 155, 156, 159, 160, 163, 164, 165, 166, 167, 168,
+        169, 170, 177, 178, 179, 180, 181, 182, 191, 192, 200, 201,
+        206, 262, 213, 214, 215, 216, 217, 218, 221, 222, 223, 224, 225
+    ].map(id => `sexual-v2-${id}`));
     let room = null;
     let currentListener = null;
     let submittedListener = null;
@@ -63,7 +69,7 @@
 
     async function loadBank() {
         if (bank) return bank;
-        const response = await fetch('compare-first-questions.json?v=518', { cache: 'no-store' });
+        const response = await fetch('compare-first-questions.json?v=523', { cache: 'no-store' });
         if (!response.ok) throw new Error(`Question bank returned ${response.status}`);
         const data = await response.json();
         for (const type of Object.keys(questionCounts)) {
@@ -217,7 +223,36 @@
         ['sexual-v2-209', 'sexual-v2-210'], ['sexual-v2-211', 'sexual-v2-212'],
         ['sexual-v2-213', 'sexual-v2-214'], ['sexual-v2-215', 'sexual-v2-216'],
         ['sexual-v2-217', 'sexual-v2-218'], ['sexual-v2-219', 'sexual-v2-220'],
-        ['sexual-v2-221', 'sexual-v2-222'], ['sexual-v2-223', 'sexual-v2-224']
+        ['sexual-v2-221', 'sexual-v2-222'], ['sexual-v2-223', 'sexual-v2-224'],
+        ['sexual-v2-228', 'sexual-v2-229'], ['sexual-v2-230', 'sexual-v2-231'],
+        ['sexual-v2-232', 'sexual-v2-233'], ['sexual-v2-235', 'sexual-v2-236'],
+        ['sexual-v2-245', 'sexual-v2-246'], ['sexual-v2-249', 'sexual-v2-250'],
+        ['sexual-v2-252', 'sexual-v2-253'], ['sexual-v2-19', 'sexual-v2-254'],
+        ['sexual-v2-20', 'sexual-v2-255'], ['sexual-v2-30', 'sexual-v2-256'],
+        ['sexual-v2-80', 'sexual-v2-257'], ['sexual-v2-110', 'sexual-v2-258'],
+        ['sexual-v2-116', 'sexual-v2-259'], ['sexual-v2-118', 'sexual-v2-260'],
+        ['sexual-v2-205', 'sexual-v2-261'], ['sexual-v2-206', 'sexual-v2-262'],
+        ['sexual-v2-247', 'sexual-v2-263'], ['sexual-v2-66', 'sexual-v2-67'],
+        ['sexual-v2-82', 'sexual-v2-96'], ['sexual-v2-122', 'sexual-v2-123'],
+        ['sexual-v2-130', 'sexual-v2-131'],
+        ['sexual-v2-264', 'sexual-v2-265'], ['sexual-v2-266', 'sexual-v2-267'],
+        ['sexual-v2-268', 'sexual-v2-269'], ['sexual-v2-270', 'sexual-v2-271'],
+        ['sexual-v2-272', 'sexual-v2-273'], ['sexual-v2-274', 'sexual-v2-275'],
+        ['sexual-v2-276', 'sexual-v2-277'], ['sexual-v2-278', 'sexual-v2-279'],
+        ['sexual-v2-280', 'sexual-v2-281'], ['sexual-v2-282', 'sexual-v2-283'],
+        ['sexual-v2-284', 'sexual-v2-285'], ['sexual-v2-286', 'sexual-v2-287'],
+        ['sexual-v2-292', 'sexual-v2-293'], ['sexual-v2-294', 'sexual-v2-295'],
+        ['sexual-v2-296', 'sexual-v2-297'], ['sexual-v2-298', 'sexual-v2-299'],
+        ['sexual-v2-300', 'sexual-v2-301'], ['sexual-v2-302', 'sexual-v2-303'],
+        ['sexual-v2-304', 'sexual-v2-305'], ['sexual-v2-306', 'sexual-v2-307'],
+        ['sexual-v2-308', 'sexual-v2-309'], ['sexual-v2-310', 'sexual-v2-311'],
+        ['relationship-05', 'relationship-81'], ['relationship-09', 'relationship-82'],
+        ['relationship-10', 'relationship-83'], ['relationship-24', 'relationship-84'],
+        ['relationship-29', 'relationship-85'], ['relationship-43', 'relationship-86'],
+        ['relationship-45', 'relationship-87'], ['relationship-51', 'relationship-88'],
+        ['relationship-56', 'relationship-89'], ['relationship-64', 'relationship-90'],
+        ['relationship-66', 'relationship-91'], ['relationship-70', 'relationship-92'],
+        ['relationship-78', 'relationship-93']
     ];
 
     function selectQuestions(bank, length, seed) {
@@ -242,6 +277,7 @@
     function questionsForType(data, type) {
         const questions = data[bankTypeFor(type)];
         if (type === 'experience-v4') return [...questions, ...data['experience-lighthearted'], ...data['experience-original'], ...data['experience-added']];
+        if (questions && ['relationship', 'relationship-v2'].includes(type)) return questions.slice(0, legacyRelationshipCount);
         return questions && ['sexual-v2', 'sexual-v3', 'sexual-v4'].includes(type)
             ? questions.slice(0, legacySexualCount) : questions;
     }
@@ -309,13 +345,14 @@
         const groups = experience
             ? ['Both have', 'Neither has', 'Different experiences', 'Not shared']
             : ['Matching yes', 'Maybe', 'Not for me'];
+        const hasRoles = ['sexual-v3', 'sexual-v4', 'sexual-v5', 'relationship', 'relationship-v2', 'relationship-v3'].includes(type);
         const directionalIds = new Set(rolePairs.flat());
         const questionGroup = i => {
             const group = classifyAnswer(own[i], partner[i]);
-            return group === 'Matching yes' && ['sexual-v3', 'sexual-v4', 'sexual-v5'].includes(type) && directionalIds.has(questions[i].id)
+            return group === 'Matching yes' && hasRoles && directionalIds.has(questions[i].id)
                 ? 'Same role yes' : group;
         };
-        if (!experience && ['sexual-v3', 'sexual-v4', 'sexual-v5'].includes(type)) groups.splice(1, 0, 'Same role yes');
+        if (hasRoles) groups.splice(1, 0, 'Same role yes');
         view.replaceChildren(element('h2', experience ? 'Never Have I Ever results' : 'Curious Together results'));
         appendNextRoundActions(view, experience);
         window.scrollTo?.(0, 0);
@@ -359,7 +396,7 @@
             }
             view.append(section);
         }
-        if (hasFantasy && type !== 'custom-v1') {
+        if (hasRoles) {
             const byId = new Map(questions.map((question, index) => [question.id, index]));
             const complementary = [];
             for (const [first, second] of rolePairs) {
@@ -775,6 +812,7 @@
         }
         const data = await loadBank();
         const questions = (type === 'experience-v4' ? questionsForType(data, type) : data[bankTypeFor(type)]).filter(question => {
+            if (retiredQuestions.has(question.id)) return false;
             if (categories === null) return true;
             const category = question.category || (question.id.startsWith('experience-lighthearted-') ? 'lighthearted' : 'sexual');
             return categories.includes(category);
@@ -815,7 +853,7 @@
             pool = await questionPool(type, mode, categories);
             if (count > pool.length) throw new Error(availabilityError());
             const sessionId = createCardRoundId();
-            const sessionType = type === 'experience-v4' || (mode === 'random' && type !== 'sexual-v4') ? type
+            const sessionType = type === 'experience-v4' ? type
                 : ({ 'sexual-v4': 'sexual-v5', 'relationship-v2': 'relationship-v3' })[type];
             await window.roomRef.child(`compareFirst/sessions/${sessionId}/type`).set(sessionType);
             const seed = Math.floor(Math.random() * 2147483646) + 1;
@@ -1043,7 +1081,7 @@
                 return;
             }
             if (mode === 'random' && categories === null && type !== 'experience-v4') {
-                select.availableCount = questionCounts[bankTypeFor(type)];
+                select.availableCount = questionCounts[bankTypeFor(type)] - (bankTypeFor(type) === 'sexual-v2' ? retiredQuestions.size : 0);
                 status.textContent = 'Random mix includes all questions in this set.';
                 select.onAvailabilityChange?.();
                 return;
