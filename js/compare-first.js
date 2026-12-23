@@ -27,6 +27,7 @@
     let generation = 0;
     let progressGeneration = 0;
     let bank = null;
+    let legacyBank = null;
 
     function showView() {
         document.body.classList.remove('landing');
@@ -69,13 +70,41 @@
 
     async function loadBank() {
         if (bank) return bank;
-        const response = await fetch('compare-first-questions.json?v=523', { cache: 'no-store' });
-        if (!response.ok) throw new Error(`Question bank returned ${response.status}`);
-        const data = await response.json();
+        const files = ['curious-together-questions.json', 'never-have-i-ever-questions.json', 'compare-first-questions.json'];
+        const banks = await Promise.all(files.map(async file => {
+            const version = file === 'compare-first-questions.json' ? '523' : file === 'curious-together-questions.json' ? '3' : '2';
+            const response = await fetch(`${file}?v=${version}`, { cache: 'no-store' });
+            if (!response.ok) throw new Error(`${file} returned ${response.status}`);
+            return response.json();
+        }));
+        const legacy = banks[2];
+        const data = { ...banks[0], ...banks[1], sexual: legacy.sexual };
+        const experienceBank = banks[1];
+        if (Array.isArray(experienceBank.items)) {
+            const experienceTypes = ['experience-lighthearted', 'experience-original', 'experience-added', 'experience'];
+            const split = Object.fromEntries(experienceTypes.map(type => [type, []]));
+            for (const question of experienceBank.items) {
+                const type = question?.id?.startsWith('experience-gap-') ? 'experience-added'
+                    : experienceTypes.find(candidate => question?.id?.startsWith(`${candidate}-`));
+                if (!type) throw new Error('Invalid Never Have I Ever question ID');
+                split[type].push(question);
+            }
+            delete data.items;
+            Object.assign(data, split);
+        }
         for (const type of Object.keys(questionCounts)) {
-            if (!Array.isArray(data[type]) || data[type].length !== questionCounts[type]
+            const expected = ['experience-added', 'sexual-v2'].includes(type)
+                ? data[type]?.length >= questionCounts[type] : data[type]?.length === questionCounts[type];
+            if (!Array.isArray(data[type]) || !expected
                 || data[type].some(question => typeof question.id !== 'string' || typeof question.prompt !== 'string')) {
                 throw new Error(`Invalid ${type} question set`);
+            }
+        }
+        for (const type of ['relationship', 'sexual', 'sexual-v2']) {
+            if (!Array.isArray(legacy[type]) || legacy[type].some(question => typeof question.id !== 'string'
+                || typeof question.prompt !== 'string')) throw new Error(`Invalid legacy ${type} question set`);
+            if (new Set(data[type].map(question => question.id)).size !== data[type].length) {
+                throw new Error(`Duplicate ${type} question IDs`);
             }
         }
         const originalCategories = experienceCategories.slice(2).map(([id]) => id);
@@ -88,6 +117,9 @@
             || new Set(experiences.map(question => question.id)).size !== experiences.length) {
             throw new Error('Invalid Never Have I Ever categories or question IDs');
         }
+        questionCounts['experience-added'] = added.length;
+        questionCounts['sexual-v2'] = data['sexual-v2'].length;
+        legacyBank = legacy;
         bank = data;
         return bank;
     }
@@ -277,9 +309,9 @@
     function questionsForType(data, type) {
         const questions = data[bankTypeFor(type)];
         if (type === 'experience-v4') return [...questions, ...data['experience-lighthearted'], ...data['experience-original'], ...data['experience-added']];
-        if (questions && ['relationship', 'relationship-v2'].includes(type)) return questions.slice(0, legacyRelationshipCount);
+        if (questions && ['relationship', 'relationship-v2'].includes(type)) return legacyBank.relationship.slice(0, legacyRelationshipCount);
         return questions && ['sexual-v2', 'sexual-v3', 'sexual-v4'].includes(type)
-            ? questions.slice(0, legacySexualCount) : questions;
+            ? legacyBank['sexual-v2'].slice(0, legacySexualCount) : questions;
     }
 
     function questionsForMetadata(data, meta) {
@@ -304,6 +336,14 @@
         }
         const ids = meta.selection.split(',');
         const byId = new Map(questions.map(question => [question.id, question]));
+        if (['sexual-v5', 'relationship-v3', 'experience-v4'].includes(meta.type)) {
+            const archived = meta.type === 'experience-v4'
+                ? [...legacyBank.experience, ...legacyBank['experience-lighthearted'], ...legacyBank['experience-original'], ...legacyBank['experience-added']]
+                : legacyBank[bankTypeFor(meta.type)];
+            for (const question of archived) {
+                if (!byId.has(question.id)) byId.set(question.id, question);
+            }
+        }
         if (ids.length !== meta.length || new Set(ids).size !== ids.length || ids.some(id => !byId.has(id))) {
             throw new Error('The saved question selection is invalid.');
         }
@@ -333,6 +373,26 @@
             : `Have you ever ${question.prompt}?`;
     }
 
+    function experienceDiscussionPrompts(own, partner) {
+        if (own === 'P' || partner === 'P') return [];
+        if (own === 'H' && partner === 'H') {
+            return [
+                'Is there a part of that experience you’d like to tell me about?',
+                'What do you remember most about it, if anything?'
+            ];
+        }
+        if (own !== partner) {
+            return [
+                'Would you like to share what happened, or would you rather move on?',
+                'What, if anything, would you like your partner to understand about that experience?'
+            ];
+        }
+        return [
+            'Does this sound interesting, unappealing, or are you unsure? You can each answer for yourself; there is no expectation or plan.',
+            'Is there anything about this experience you’d be curious to know more about? Either of you can pass.'
+        ];
+    }
+
     function appendNextRoundActions(view, experience) {
         view.append(button('Start another round', () => window.openCompareFirstSetup(experience), 'btn-primary'));
         view.append(button('Choose a different game', () => window.openRoundGameChooser()));
@@ -346,7 +406,16 @@
             ? ['Both have', 'Neither has', 'Different experiences', 'Not shared']
             : ['Matching yes', 'Maybe', 'Not for me'];
         const hasRoles = ['sexual-v3', 'sexual-v4', 'sexual-v5', 'relationship', 'relationship-v2', 'relationship-v3'].includes(type);
-        const directionalIds = new Set(rolePairs.flat());
+        const currentRolePairs = ['sexual-v5', 'relationship-v3'].includes(type)
+            ? rolePairs.filter(pair => {
+                const bankName = pair[0].startsWith('relationship-') ? 'relationship' : 'sexual-v2';
+                return pair.every(id => {
+                    const current = bank[bankName].find(question => question.id === id);
+                    const original = legacyBank[bankName].find(question => question.id === id);
+                    return current && original && current.prompt === original.prompt;
+                });
+            }) : rolePairs;
+        const directionalIds = new Set(currentRolePairs.flat());
         const questionGroup = i => {
             const group = classifyAnswer(own[i], partner[i]);
             return group === 'Matching yes' && hasRoles && directionalIds.has(questions[i].id)
@@ -379,6 +448,24 @@
                     return `${answerLabels[answer.toUpperCase()]}${marked ? ' (Fantasy)' : ''}`;
                 };
                 section.append(element('p', `${prompt} — You: ${formatAnswer(own[i])}; partner: ${formatAnswer(partner[i])}`));
+                if (experience) {
+                    const followUps = experienceDiscussionPrompts(own[i], partner[i]);
+                    if (followUps.length) {
+                        const discussion = element('details', '', 'comparison-discussion');
+                        discussion.append(element('summary', 'Discuss this'));
+                        const followUpPrompt = element('p', followUps[0], 'comparison-discussion-prompt');
+                        followUpPrompt.setAttribute('aria-live', 'polite');
+                        discussion.append(followUpPrompt);
+                        if (followUps.length > 1) {
+                            let nextPrompt = 1;
+                            discussion.append(button('Another prompt', () => {
+                                followUpPrompt.textContent = followUps[nextPrompt];
+                                nextPrompt = (nextPrompt + 1) % followUps.length;
+                            }));
+                        }
+                        section.append(discussion);
+                    }
+                }
                 if (!['sexual-v4', 'relationship-v2', 'experience-v2', 'sexual-v5', 'relationship-v3', 'experience-v3', 'experience-v4', 'custom-v1'].includes(type)) continue;
                 const save = button('Save for a conversation', async () => {
                     save.disabled = true;
@@ -399,7 +486,7 @@
         if (hasRoles) {
             const byId = new Map(questions.map((question, index) => [question.id, index]));
             const complementary = [];
-            for (const [first, second] of rolePairs) {
+            for (const [first, second] of currentRolePairs) {
                 if (!byId.has(first) || !byId.has(second)) continue;
                 const a = byId.get(first);
                 const b = byId.get(second);
@@ -1077,12 +1164,6 @@
             if (categories && !categories.length) {
                 select.availableCount = 0;
                 status.textContent = 'Choose at least one question category.';
-                select.onAvailabilityChange?.();
-                return;
-            }
-            if (mode === 'random' && categories === null && type !== 'experience-v4') {
-                select.availableCount = questionCounts[bankTypeFor(type)] - (bankTypeFor(type) === 'sexual-v2' ? retiredQuestions.size : 0);
-                status.textContent = 'Random mix includes all questions in this set.';
                 select.onAvailabilityChange?.();
                 return;
             }

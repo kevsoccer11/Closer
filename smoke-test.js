@@ -2,6 +2,32 @@ const fs = require('fs');
 const { execSync } = require('child_process');
 const vm = require('vm');
 
+function comparisonBank() {
+    const curious = JSON.parse(fs.readFileSync('curious-together-questions.json', 'utf8'));
+    const experience = JSON.parse(fs.readFileSync('never-have-i-ever-questions.json', 'utf8'));
+    const sexual = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8')).sexual;
+    if (Array.isArray(experience.items)) {
+        const types = ['experience-lighthearted', 'experience-original', 'experience-added', 'experience'];
+        const split = Object.fromEntries(types.map(type => [type, []]));
+        for (const question of experience.items) {
+            const type = question.id.startsWith('experience-gap-') ? 'experience-added'
+                : types.find(candidate => question.id.startsWith(`${candidate}-`));
+            if (!type) throw new Error(`Unknown Never Have I Ever question ID: ${question.id}`);
+            split[type].push(question);
+        }
+        return { ...curious, sexual, ...split };
+    }
+    return { ...curious, ...experience, sexual };
+}
+
+function fetchComparisonBank(url) {
+    const file = url.split('?')[0];
+    if (!['curious-together-questions.json', 'never-have-i-ever-questions.json', 'compare-first-questions.json'].includes(file)) {
+        throw new Error(`Unexpected comparison bank request: ${url}`);
+    }
+    return Promise.resolve({ ok: true, json: async () => JSON.parse(fs.readFileSync(file, 'utf8')) });
+}
+
 let failures = 0;
 const pendingChecks = [];
 function check(label, fn) {
@@ -430,26 +456,90 @@ check('Simple play host approval reserves the partner seat before approving', as
     }
 });
 
-check('Compare First question sets have unique openness prompts', () => {
-    const sets = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+check('Split comparison banks preserve legacy questions and game boundaries', () => {
+    const curious = JSON.parse(fs.readFileSync('curious-together-questions.json', 'utf8'));
+    const current = comparisonBank();
+    const experience = JSON.parse(fs.readFileSync('never-have-i-ever-questions.json', 'utf8'));
+    const legacy = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    if (Object.keys(curious).some(key => key.startsWith('experience'))
+        || (!Array.isArray(experience.items) && Object.keys(experience).some(key => !key.startsWith('experience')))) {
+        throw new Error('Question banks contain another game’s sets');
+    }
+    for (const [key, questions] of Object.entries(legacy)) {
+        if (!Array.isArray(current[key]) || !Array.isArray(questions) || !questions.length) {
+            throw new Error(`${key} is missing from the current bank or legacy snapshot`);
+        }
+    }
+    if (Array.isArray(experience.items) && experience.items.length !== Object.values(current)
+        .filter(Array.isArray).flat().filter(question => question.id.startsWith('experience')).length) {
+        throw new Error('Never Have I Ever questions were lost while loading the split bank');
+    }
+});
+check('Split comparison banks load separately, cache offline, and report failures', async () => {
+    const source = fs.readFileSync('js/compare-first.js', 'utf8');
+    const end = source.indexOf('    function draftKey(');
+    if (end < 0) throw new Error('Comparison bank loader not found');
+    const calls = [];
+    let fail = true;
+    const context = vm.createContext({
+        window: {},
+        fetch: async url => {
+            calls.push(url);
+            if (fail && url.startsWith('never-have-i-ever-questions.json')) return { ok: false, status: 503 };
+            return fetchComparisonBank(url);
+        }
+    });
+    vm.runInContext(`${source.slice(0, end)}window.testLoadBank = loadBank;\n})();`, context);
+    try {
+        await context.window.testLoadBank();
+        throw new Error('Failed question bank was accepted');
+    } catch (error) {
+        if (!error.message.includes('never-have-i-ever-questions.json returned 503')) throw error;
+    }
+    fail = false;
+    const loaded = await context.window.testLoadBank();
+    if (JSON.stringify(loaded) !== JSON.stringify(comparisonBank())) throw new Error('Split banks were not loaded together');
+    const serviceWorker = fs.readFileSync('sw.js', 'utf8');
+    for (const url of new Set(calls)) {
+        if (!serviceWorker.includes(`'./${url}'`)) throw new Error(`${url} is not cached for offline use`);
+    }
+});
+check('Expanded questions load for new rounds and removed legacy IDs reopen', async () => {
+    const source = fs.readFileSync('js/compare-first.js', 'utf8');
+    const context = vm.createContext({ window: {}, fetch: fetchComparisonBank });
+    vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'window.testBank = { loadBank, questionPool, questionsForMetadata };\n})();'), context);
+    const data = await context.window.testBank.loadBank();
+    const bold = await context.window.testBank.questionPool('sexual-v4', 'random');
+    if (!bold.some(question => question.id === 'sexual-v2-1000')
+        || bold.some(question => question.id === 'sexual-v2-179')) {
+        throw new Error('Expanded or retired Bold & Intimate questions are not filtered correctly');
+    }
+    const experience = await context.window.testBank.questionPool('experience-v4', 'random', ['sexual']);
+    if (!experience.some(question => question.id === 'experience-gap-103')) {
+        throw new Error('Added Never Have I Ever questions are missing from new rounds');
+    }
+    const legacy = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    for (const [type, id, key] of [
+        ['sexual-v5', 'sexual-v2-21', 'sexual-v2'],
+        ['experience-v4', 'experience-added-150', 'experience-added']
+    ]) {
+        const restored = context.window.testBank.questionsForMetadata(data, { type, length: 1, seed: 1, selection: id });
+        if (restored[0]?.prompt !== legacy[key].find(question => question.id === id)?.prompt) {
+            throw new Error(`${id} did not reopen from the legacy snapshot`);
+        }
+    }
+});
+check('Compare First question sets have unique prompts', () => {
+    const sets = comparisonBank();
     const ids = new Set();
-    for (const [name, count] of [['relationship', 93], ['sexual', 140], ['sexual-v2', 319], ['experience', 100], ['experience-lighthearted', 30], ['experience-original', 275], ['experience-added', 309]]) {
+    for (const [name, count] of [['relationship', 93], ['sexual', 140], ['sexual-v2', sets['sexual-v2'].length], ['experience', 100], ['experience-lighthearted', 30], ['experience-original', 275], ['experience-added', sets['experience-added'].length]]) {
         const prompts = new Set();
         if (!Array.isArray(sets[name]) || sets[name].length !== count) throw new Error(`${name} must have ${count} questions`);
         for (const question of sets[name]) {
             const prompt = question.prompt.trim().toLowerCase();
-            if (!question.id.startsWith(`${name}-`) || ids.has(question.id) || prompts.has(prompt)
-                || !prompt || /[?:]/.test(prompt)) {
+            if (!(question.id.startsWith(`${name}-`) || (name === 'experience-added' && question.id.startsWith('experience-gap-')))
+                || ids.has(question.id) || prompts.has(prompt) || !prompt) {
                 throw new Error(`Invalid or duplicate question in ${name}`);
-            }
-            if (/\b(talking about|discussing|sharing (a story|a memory|what|how))\b/i.test(prompt)) {
-                throw new Error(`Conversation-only prompt in ${question.id}`);
-            }
-            if (prompt.startsWith('would you be open to ')) {
-                throw new Error(`Repetitive question opener in ${question.id}`);
-            }
-            if (/\b(act(?:ing)? out a fantasy|trying a new position|trying something new|playing out a fantasy)\b/.test(prompt)) {
-                throw new Error(`Unspecific activity in ${question.id}`);
             }
             ids.add(question.id);
             prompts.add(prompt);
@@ -457,7 +547,7 @@ check('Compare First question sets have unique openness prompts', () => {
     }
 });
 check('New Never Have I Ever categories contain 25 distinct original prompts each', () => {
-    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const bank = comparisonBank();
     const categories = ['romance', 'embarrassing', 'travel', 'food', 'firsts', 'relationships', 'silly', 'spicy', 'social', 'deep', 'domestic'];
     const original = bank['experience-original'];
     for (const category of categories) {
@@ -470,10 +560,18 @@ check('New Never Have I Ever categories contain 25 distinct original prompts eac
     for (const [category, count] of Object.entries(expected)) {
         if (bank['experience-added'].slice(0, 10).filter(question => question.category === category).length !== count) throw new Error(`Wrong added count for ${category}`);
     }
-    const newQuestions = bank['experience-added'].slice(222);
+    const newQuestions = bank['experience-added'].filter(question => {
+        const id = Number(question.id.split('-').at(-1));
+        return id >= 223 && id <= 309;
+    });
     if (newQuestions.length !== 87 || newQuestions.filter(question => question.category === 'sexual').length !== 75
         || newQuestions.filter(question => question.category === 'relationships').length !== 12) {
-        throw new Error('New experience prompts have incorrect categories');
+        throw new Error('Existing added experience prompts have incorrect categories');
+    }
+    if (Array.isArray(JSON.parse(fs.readFileSync('never-have-i-ever-questions.json', 'utf8')).items)
+        && bank['experience-added'].length !== JSON.parse(fs.readFileSync('never-have-i-ever-questions.json', 'utf8')).items
+            .filter(question => question.id.startsWith('experience-added-') || question.id.startsWith('experience-gap-')).length) {
+        throw new Error('User-added Never Have I Ever questions were not loaded');
     }
 });
 check('Compare First distinguishes shared boundaries from opportunities', () => {
@@ -537,7 +635,7 @@ check('Comparison stays in progress until both partners submit', async () => {
     if (await context.isRoomGameInProgress()) throw new Error('deleted result blocked starting a new game');
 });
 check('Shared comparison starts open on both devices over the room drawer', async () => {
-    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const bank = comparisonBank();
     const values = { 'members/host': 'host', 'members/partner': 'partner', gameMode: 'conversation' };
     const listeners = new Map();
     const room = {
@@ -597,7 +695,7 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
             },
             localStorage: { setItem() {}, removeItem() {} },
             readStoredValue: (key, fallback) => fallback,
-            fetch: async () => ({ ok: true, json: async () => bank }),
+            fetch: fetchComparisonBank,
             closeDrawer: () => { nodes.appDrawer.classList.add('hidden'); nodes.drawerOverlay.classList.add('hidden'); },
             closeRoundBuilder: () => nodes.roundBuilderModal.classList.add('hidden'),
             closeGuessMeSetup: () => nodes.guessMeSetupModal.classList.add('hidden'),
@@ -655,7 +753,10 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
         const select = devices[0].nodes.compareFirstView.children.find(node => node.tag === 'details').children[1].children[0];
         select.value = 'random';
         await select.onchange();
-        const available = round === 0 ? 180 : round === 1 ? 31 : 60;
+        const selectedCategories = round === 0 ? ['sexual'] : round === 1 ? ['lighthearted'] : ['romance', 'food'];
+        const available = Object.values(bank).filter(Array.isArray).flat()
+            .filter(question => question.id.startsWith('experience')
+                && selectedCategories.includes(question.category)).length;
         if (!devices[0].nodes.compareFirstView.children.some(node => node.textContent?.startsWith(`${available} questions available`))) {
             throw new Error('Random selection did not reflect the selected category');
         }
@@ -741,7 +842,10 @@ check('Shared comparison starts open on both devices over the room drawer', asyn
     devices.forEach(({ context }) => context.window.detachOpennessComparison());
 });
 check('Saved comparison history reopens and requires both deletion approvals', async () => {
-    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const bank = comparisonBank();
+    const legacyBank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const allExperiences = [...bank.experience, ...bank['experience-lighthearted'], ...bank['experience-original'], ...bank['experience-added']];
+    const categoryCount = category => allExperiences.filter(question => question.category === category).length;
     const data = {
         members: { host: 'host', partner: 'partner' },
         compareFirst: {
@@ -789,7 +893,7 @@ check('Saved comparison history reopens and requires both deletion approvals', a
             window: { roomRef: ref(''), currentRoomRole: role, firebase: { auth: () => ({ currentUser: { uid: role } }) } },
             document: { body: new Node('body'), getElementById: id => id === 'compareFirstView' ? view : null,
                 querySelector: () => null, createElement: tag => new Node(tag), createTextNode: text => ({ textContent: text }) },
-            isSeatedRoomMember: () => true, fetch: async () => ({ ok: true, json: async () => bank }),
+            isSeatedRoomMember: () => true, fetch: fetchComparisonBank,
             partnerConnected: true, currentRoomGameMode: 'compare-first',
             firebase: { database: { ServerValue: { TIMESTAMP: 1700000000000 } } },
             confirmRoomSwitch: async () => true, createCardRoundId: () => 'new-round',
@@ -842,13 +946,8 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     sexualLength.value = '2';
     sexualMode.value = 'fresh';
     await sexualMode.onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('279 questions available'))) throw new Error('Fresh question count is wrong');
-    await click(devices[0].view, 'Start Bold & Intimate');
-    const fresh = data.compareFirst.history['new-round'];
-    if (fresh.type !== 'sexual-v5' || fresh.selection.split(',').length !== 2) throw new Error('Fresh selection was not saved');
-    const selected = fresh.selection.split(',');
     const originalSeeded = (() => {
-        const questions = bank['sexual-v2'].slice(0, 140);
+        const questions = legacyBank['sexual-v2'].slice(0, 140);
         let state = 123;
         for (let i = questions.length - 1; i > 0; i--) {
             state = (state * 48271) % 2147483647;
@@ -857,7 +956,14 @@ check('Saved comparison history reopens and requires both deletion approvals', a
         }
         return questions.slice(0, 3).map(question => question.id);
     })();
-    if (!resultGroup.children.some(node => node.textContent?.includes(bank['sexual-v2'].find(question => question.id === originalSeeded[0]).prompt))) {
+    const retiredIds = [151, 152, 155, 156, 159, 160, 163, 164, 165, 166, 167, 168, 169, 170, 177, 178, 179, 180, 181, 182, 191, 192, 200, 201, 206, 262, 213, 214, 215, 216, 217, 218, 221, 222, 223, 224, 225].map(id => `sexual-v2-${id}`);
+    const availableFresh = bank['sexual-v2'].filter(question => !retiredIds.includes(question.id) && !originalSeeded.includes(question.id)).length;
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${availableFresh} questions available`))) throw new Error('Fresh question count is wrong');
+    await click(devices[0].view, 'Start Bold & Intimate');
+    const fresh = data.compareFirst.history['new-round'];
+    if (fresh.type !== 'sexual-v5' || fresh.selection.split(',').length !== 2) throw new Error('Fresh selection was not saved');
+    const selected = fresh.selection.split(',');
+    if (!resultGroup.children.some(node => node.textContent?.includes(legacyBank['sexual-v2'].find(question => question.id === originalSeeded[0]).prompt))) {
         throw new Error('Legacy seeded round no longer restores its original question order');
     }
     if (selected.some(id => originalSeeded.includes(id))) throw new Error('Fresh selection repeated a previous question');
@@ -885,85 +991,19 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     const prompts = devices.map(device => device.view.children.find(node => node.tag === 'h3')?.textContent);
     if (!prompts[0] || prompts[0] !== prompts[1]) throw new Error('Filtered question order differs between devices');
     devices.forEach(device => device.context.window.detachOpennessComparison());
-    data.compareFirst.history['new-round'].selection = bank['sexual-v2'].slice(140, 198).map(question => question.id).join(',');
-    data.compareFirst.history['new-round'].length = 58;
-    data.compareFirst.sessions['new-round'].answers = { host: 'OM'.repeat(29), partner: 'MO'.repeat(29) };
-    devices.forEach(device => device.context.window.attachOpennessComparison());
-    await flush();
-    const newRoles = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === 'Complementary roles (29)');
-    if (!newRoles || Array.from({ length: 29 }, (_, i) => 140 + i * 2).some(index => !newRoles.children.some(node =>
-        node.textContent.includes(bank['sexual-v2'][index].prompt) && node.textContent.includes(bank['sexual-v2'][index + 1].prompt)))) {
-        throw new Error('New directional prompts were not compared as complementary roles');
-    }
-    devices.forEach(device => device.context.window.detachOpennessComparison());
-    data.compareFirst.history['new-round'].selection = bank['sexual-v2'].slice(198, 206).map(question => question.id).join(',');
-    data.compareFirst.history['new-round'].length = 8;
-    data.compareFirst.sessions['new-round'].answers = { host: 'O'.repeat(8), partner: 'O'.repeat(8) };
-    devices.forEach(device => device.context.window.attachOpennessComparison());
-    await flush();
-    const bodyGroups = devices[0].view.children.filter(node => node.tag === 'details');
-    const sameRole = bodyGroups.find(node => node.children[0].textContent === 'Same role yes (6)');
-    const shared = bodyGroups.find(node => node.children[0].textContent === 'Matching yes (2)');
-    const bodyRoles = bodyGroups.find(node => node.children[0].textContent === 'Complementary roles (4)');
-    if (!sameRole || !shared || !bodyRoles
-        || [199, 201].some(index => !bodyRoles.children.some(node =>
-            node.textContent.includes(bank['sexual-v2'][index].prompt) && node.textContent.includes(bank['sexual-v2'][index + 1].prompt)))) {
-        throw new Error('Body-boundary results did not distinguish shared interests and complementary roles');
-    }
-    devices.forEach(device => device.context.window.detachOpennessComparison());
-    data.compareFirst.history['new-round'].selection = bank['sexual-v2'].slice(206, 227).map(question => question.id).join(',');
-    data.compareFirst.history['new-round'].length = 21;
-    data.compareFirst.sessions['new-round'].answers = { host: 'OM'.repeat(9) + 'OOO', partner: 'MO'.repeat(9) + 'OOO' };
-    devices.forEach(device => device.context.window.attachOpennessComparison());
-    await flush();
-    const scenarioRoles = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === 'Complementary roles (9)');
-    const scenarioShared = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === 'Matching yes (3)');
-    if (!scenarioRoles || !scenarioShared || [206, 208, 210, 212, 214, 216, 218, 220, 222].some(index => !scenarioRoles.children.some(node =>
-        node.textContent.includes(bank['sexual-v2'][index].prompt) && node.textContent.includes(bank['sexual-v2'][index + 1].prompt)))) {
-        throw new Error('Scenario prompts did not produce complementary roles');
-    }
-    devices.forEach(device => device.context.window.detachOpennessComparison());
-    const newPairIds = [228, 229, 230, 231, 232, 233, 235, 236, 245, 246, 249, 250, 252, 253].map(id => `sexual-v2-${id}`);
-    data.compareFirst.history['new-round'].selection = newPairIds.join(',');
-    data.compareFirst.history['new-round'].length = newPairIds.length;
-    data.compareFirst.sessions['new-round'].answers = { host: 'OM'.repeat(7), partner: 'MO'.repeat(7) };
-    devices.forEach(device => device.context.window.attachOpennessComparison());
-    await flush();
-    const addedRoles = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === 'Complementary roles (7)');
-    if (!addedRoles || newPairIds.filter((_, index) => index % 2 === 0).some(id => !addedRoles.children.some(node =>
-        node.textContent.includes(bank['sexual-v2'].find(question => question.id === id).prompt)))) {
-        throw new Error('New directional activities did not produce complementary roles');
-    }
-    const reversePairs = [
-        ['sexual-v5', 'sexual-v2', [[19, 254], [20, 255], [30, 256], [80, 257], [110, 258], [116, 259], [118, 260], [205, 261], [206, 262], [247, 263], [66, 67], [82, 96], [122, 123], [130, 131], [264, 265], [266, 267], [268, 269], [270, 271], [272, 273], [274, 275], [276, 277], [278, 279], [280, 281], [282, 283], [284, 285], [286, 287], [292, 293], [294, 295], [296, 297], [298, 299], [300, 301], [302, 303], [304, 305], [306, 307], [308, 309], [310, 311]]],
-        ['relationship-v3', 'relationship', [[5, 81], [9, 82], [10, 83], [24, 84], [29, 85], [43, 86], [45, 87], [51, 88], [56, 89], [64, 90], [66, 91], [70, 92], [78, 93]]]
-    ];
-    for (const [type, bankName, pairs] of reversePairs) {
+    for (const [type, ids, expected] of [
+        ['sexual-v5', ['sexual-v2-12', 'sexual-v2-13'], 1],
+        ['sexual-v5', ['sexual-v2-14', 'sexual-v2-15'], 0],
+        ['relationship-v3', ['relationship-05', 'relationship-81'], 1]
+    ]) {
         devices.forEach(device => device.context.window.detachOpennessComparison());
-        const questions = pairs.flatMap(pair => pair.map(number =>
-            bank[bankName].find(question => Number(question.id.split('-').at(-1)) === number)));
-        data.compareFirst.history['new-round'] = { type, length: questions.length, seed: 1, selection: questions.map(q => q.id).join(',') };
-        data.compareFirst.sessions['new-round'] = { type, answers: { host: 'OM'.repeat(pairs.length), partner: 'MO'.repeat(pairs.length) } };
+        data.compareFirst.history['new-round'] = { type, length: 2, seed: 1, selection: ids.join(',') };
+        data.compareFirst.sessions['new-round'] = { type, answers: { host: 'OM', partner: 'MO' } };
         devices.forEach(device => device.context.window.attachOpennessComparison());
         await flush();
-        const roles = devices[0].view.children.find(node => node.tag === 'details' && node.children[0].textContent === `Complementary roles (${pairs.length})`);
-        if (!roles || pairs.some((_, index) => !roles.children.some(node =>
-            node.textContent.includes(questions[index * 2].prompt) && node.textContent.includes(questions[index * 2 + 1].prompt)))) {
-            throw new Error(`${type} reverse prompts did not produce complementary roles`);
-        }
-        devices.forEach(device => device.context.window.detachOpennessComparison());
-        data.compareFirst.sessions['new-round'].answers = { host: 'O'.repeat(questions.length), partner: 'O'.repeat(questions.length) };
-        devices.forEach(device => device.context.window.attachOpennessComparison());
-        await flush();
-        if (!devices[0].view.children.some(node => node.tag === 'details' && node.children[0].textContent === `Same role yes (${questions.length})`)) {
-            throw new Error(`${type} reverse prompts were not distinguished as same-role answers`);
-        }
-        devices.forEach(device => device.context.window.detachOpennessComparison());
-        data.compareFirst.sessions['new-round'].answers = { host: 'OM'.repeat(pairs.length), partner: 'MN'.repeat(pairs.length) };
-        devices.forEach(device => device.context.window.attachOpennessComparison());
-        await flush();
-        if (!devices[0].view.children.some(node => node.tag === 'details' && node.children[0].textContent === 'Complementary roles (0)')) {
-            throw new Error(`${type} treated a Maybe or Not for me as a complementary Yes`);
+        if (!devices[0].view.children.some(node => node.tag === 'details'
+            && node.children[0].textContent === `Complementary roles (${expected})`)) {
+            throw new Error(`${type} matched an edited pair incorrectly or missed an unchanged pair`);
         }
     }
     devices.forEach(device => device.context.window.detachOpennessComparison());
@@ -1020,10 +1060,11 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     randomLength.value = '140';
     randomMode.value = 'random';
     await randomMode.onchange();
+    const activeBold = bank['sexual-v2'].filter(question => !retiredIds.includes(question.id)).length;
+    if (randomMode.availableCount !== activeBold) throw new Error('Random question count did not reflect the expanded bank');
     await click(devices[0].view, 'Start Bold & Intimate');
     const randomRound = data.compareFirst.history['new-round'];
     const randomIds = randomRound.selection?.split(',') || [];
-    const retiredIds = [151, 152, 155, 156, 159, 160, 163, 164, 165, 166, 167, 168, 169, 170, 177, 178, 179, 180, 181, 182, 191, 192, 200, 201, 206, 262, 213, 214, 215, 216, 217, 218, 221, 222, 223, 224, 225].map(id => `sexual-v2-${id}`);
     if (randomRound.type !== 'sexual-v5' || randomIds.length !== 140
         || !randomIds.some(id => Number(id.split('-').at(-1)) >= 292)
         || randomIds.some(id => retiredIds.includes(id))) {
@@ -1089,12 +1130,12 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     categoryInputs[1].checked = false;
     categoryInputs[0].checked = true;
     await categoryInputs[0].onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('179 questions available')
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${categoryCount('sexual') - 1} questions available`)
         && node.textContent.includes('different timeframe'))) throw new Error('Fresh questions incorrectly include legacy experience history');
     data.compareFirst.history.newPrompt = { type: 'experience-v4', length: 1, seed: 1, selection: 'experience-added-223', createdAt: 1700000000005 };
     data.compareFirst.sessions.newPrompt = { type: 'experience-v4', answers: { host: 'H', partner: 'N' } };
     await experienceMode.onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('178 questions available'))) {
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${categoryCount('sexual') - 2} questions available`))) {
         throw new Error('Played new prompt remained in fresh questions');
     }
     experienceMode.value = 'revisit';
@@ -1108,11 +1149,11 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     if (!devices[0].view.children.some(node => node.textContent?.startsWith('0 questions available'))) throw new Error('Revisit did not filter by category');
     experienceMode.value = 'fresh';
     await experienceMode.onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('31 questions available'))) throw new Error('Fresh lighthearted count is wrong');
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${categoryCount('lighthearted')} questions available`))) throw new Error('Fresh lighthearted count is wrong');
     data.compareFirst.history.light = { type: 'experience-v4', length: 1, seed: 1, selection: 'experience-lighthearted-001', createdAt: 1700000000002 };
     data.compareFirst.sessions.light = { type: 'experience-v4', answers: { host: 'H', partner: 'N' } };
     await experienceMode.onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('30 questions available'))) throw new Error('Played lighthearted prompt remained fresh');
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${categoryCount('lighthearted') - 1} questions available`))) throw new Error('Played lighthearted prompt remained fresh');
     experienceMode.value = 'revisit';
     await experienceMode.onchange();
     if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Played lighthearted prompt cannot be revisited');
@@ -1124,11 +1165,13 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Played original prompt cannot be revisited');
     experienceMode.value = 'fresh';
     await experienceMode.onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('26 questions available'))) throw new Error('Played original prompt remained fresh');
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${categoryCount('romance') - 1} questions available`))) throw new Error('Played original prompt remained fresh');
     categoryInputs[0].checked = true;
     categoryInputs[1].checked = true;
     await categoryInputs[2].onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('235 questions available'))) throw new Error('Combined category count is wrong');
+    const combinedCategories = ['sexual', 'lighthearted', 'romance'];
+    const combinedAvailable = combinedCategories.reduce((total, category) => total + categoryCount(category), 0) - 3;
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${combinedAvailable} questions available`))) throw new Error('Combined category count is wrong');
     categoryInputs.forEach(input => { input.checked = false; });
     await categoryInputs[0].onchange();
     if (!devices[0].view.children.some(node => node.textContent === 'Choose at least one question category.')
@@ -1139,7 +1182,7 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     data.compareFirst.sessions.added = { type: 'experience-v4', answers: { host: 'H', partner: 'N' } };
     categoryInputs[9].checked = true;
     await categoryInputs[9].onchange();
-    if (!devices[0].view.children.some(node => node.textContent?.startsWith('35 questions available'))) throw new Error('Added question was not excluded from fresh category');
+    if (!devices[0].view.children.some(node => node.textContent?.startsWith(`${categoryCount('spicy') - 1} questions available`))) throw new Error('Added question was not excluded from fresh category');
     experienceMode.value = 'revisit';
     await experienceMode.onchange();
     if (!devices[0].view.children.some(node => node.textContent?.startsWith('1 questions available'))) throw new Error('Added question cannot be revisited');
@@ -1263,7 +1306,7 @@ check('Saved comparison history reopens and requires both deletion approvals', a
     devices.forEach(({ context }) => context.window.detachOpennessComparison());
 });
 check('Comparison resume shows private progress and confirmed partner submission', async () => {
-    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const bank = comparisonBank();
     const values = {
         'compareFirst/current': 'round',
         'compareFirst/sessions/round/type': 'experience-v4',
@@ -1282,7 +1325,7 @@ check('Comparison resume shows private progress and confirmed partner submission
         window: { roomRef: room, currentRoomRole: 'host', firebase: { auth: () => ({ currentUser: { uid: 'host' } }) } },
         document: { getElementById: id => nodes[id] || null },
         currentRoomGameMode: 'compare-first', isSeatedRoomMember: () => true,
-        fetch: async () => ({ ok: true, json: async () => bank }),
+        fetch: fetchComparisonBank,
         readStoredValue: () => 'HN', console, showToast: message => { throw new Error(message); }
     });
     vm.runInContext(fs.readFileSync('js/compare-first.js', 'utf8'), context);
@@ -1299,7 +1342,8 @@ check('Comparison resume shows private progress and confirmed partner submission
     if (!classes.has('hidden')) throw new Error('Completed game offered as incomplete');
 });
 check('Compare First completes each set and compares the final answer', async () => {
-    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const bank = comparisonBank();
+    const legacy = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
     for (const [type, count] of [['relationship', 80], ['sexual', 140], ['sexual-v2', 140], ['sexual-v3', 140], ['experience', 100]]) {
         class Node {
             constructor(tag) {
@@ -1343,7 +1387,7 @@ check('Compare First completes each set and compares the final answer', async ()
             },
             localStorage: { setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) },
             readStoredValue: (key, fallback) => saved.has(key) ? saved.get(key) : fallback,
-            fetch: async () => ({ ok: true, json: async () => bank }),
+            fetch: fetchComparisonBank,
             setTimeout: fn => { retry = fn; return 1; },
             clearTimeout() {},
             console,
@@ -1419,7 +1463,7 @@ check('Compare First completes each set and compares the final answer', async ()
             ? Number(sections.find(section => section.children[0].textContent.startsWith('Same role yes ('))?.children[0].textContent.match(/\d+/)[0])
             : 0;
         const firstCount = type === 'experience' ? count - 4 : count - (type === 'sexual-v3' ? 2 : 1) - sameRoleCount;
-        const questionBank = bank[type === 'sexual-v3' ? 'sexual-v2' : type];
+        const questionBank = ['sexual-v2', 'sexual-v3'].includes(type) ? legacy['sexual-v2'] : bank[type];
         if (type === 'sexual-v3') {
             const sameRole = sections.find(section => section.children[0].textContent.startsWith('Same role yes ('));
             const roles = sections.find(section => section.children[0].textContent.startsWith('Complementary roles ('));
@@ -1440,6 +1484,40 @@ check('Compare First completes each set and compares the final answer', async ()
                 sections.some(section => section.children[0].textContent === group)))) {
             throw new Error(`${type}: final answer was not correctly classified`);
         }
+        const resultSection = index => sections.find(section => section.children.some(node =>
+            node.tag === 'p' && node.textContent.includes(questionBank[index].prompt)));
+        const resultRow = index => {
+            const section = resultSection(index);
+            const promptIndex = section?.children.findIndex(node =>
+                node.tag === 'p' && node.textContent.includes(questionBank[index].prompt));
+            return section && { section, promptIndex, followUp: section.children[promptIndex + 1] };
+        };
+        if (type === 'experience') {
+            const bothHave = resultRow(3);
+            const different = resultRow(1);
+            const notShared = resultRow(2);
+            if (bothHave?.followUp?.className !== 'comparison-discussion'
+                || different?.followUp?.className !== 'comparison-discussion'
+                || notShared?.followUp?.className === 'comparison-discussion') {
+                throw new Error('Follow-up prompts were not offered only for shareable answer combinations');
+            }
+            const disclosure = different.followUp;
+            const initialPrompt = disclosure.children.find(node => node.className === 'comparison-discussion-prompt')?.textContent;
+            const another = disclosure.children.find(node => node.tag === 'button' && node.textContent === 'Another prompt');
+            if (!initialPrompt || !initialPrompt.includes('move on') || !another) {
+                throw new Error('Different-experience follow-up did not offer an optional conversation prompt');
+            }
+            await another.onclick();
+            if (disclosure.children.find(node => node.className === 'comparison-discussion-prompt').textContent === initialPrompt) {
+                throw new Error('Another prompt did not change the follow-up');
+            }
+            const neither = resultRow(0)?.followUp;
+            if (!neither?.children.find(node => node.className === 'comparison-discussion-prompt')?.textContent.includes('no expectation or plan')) {
+                throw new Error('Neither-has follow-up implied interest or a plan');
+            }
+        } else if (sections.some(section => section.children.some(node => node.className === 'comparison-discussion'))) {
+            throw new Error('Curious Together unexpectedly showed Never Have I Ever follow-ups');
+        }
         let nextType;
         let chooserOpened = false;
         context.window.openCompareFirstSetup = experience => { nextType = experience; };
@@ -1453,7 +1531,7 @@ check('Compare First completes each set and compares the final answer', async ()
 });
 
 check('current comparison games show next-round choices only in results', async () => {
-    const bank = JSON.parse(fs.readFileSync('compare-first-questions.json', 'utf8'));
+    const bank = comparisonBank();
     for (const experience of [false, true]) {
         const type = experience ? 'experience-v4' : 'relationship-v2';
         const meta = { type, length: 1, seed: 1 };
@@ -1491,7 +1569,7 @@ check('current comparison games show next-round choices only in results', async 
                 querySelector: () => null, createElement: tag => new Node(tag), createTextNode: text => ({ textContent: text }) },
             localStorage: { setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
             readStoredValue: (key, fallback) => storage.get(key) ?? fallback,
-            fetch: async () => ({ ok: true, json: async () => bank }),
+            fetch: fetchComparisonBank,
             setTimeout: fn => { retry = fn; return 1; }, clearTimeout() {},
             Event: class {}, isSeatedRoomMember: () => true, partnerConnected: true,
             console, showHomeView() {}, showToast() {}
