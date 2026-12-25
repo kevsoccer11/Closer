@@ -158,7 +158,7 @@ check('Simple play creates a private room and routes all four games', async () =
     const round = events.find(event => event[0] === 'round');
     if (!round || round[1].modules.join(',') !== 'spark,closer,together'
         || round[1].topics.join(',') !== 'spark::spark-topic,closer::closer-topic,together::together-topic' || !round[1].questions || round[1].activities || round[1].multipleChoice
-        || round[3] !== 12 || context.favoritesOnly || context.browseMode || context.document.body.dataset.pack) {
+        || round[2] !== 12 || context.favoritesOnly || context.browseMode || context.document.body.dataset.pack) {
         throw new Error('random conversation inherited filters or used the wrong selection');
     }
     for (const [choice, eventName, argument] of [
@@ -1927,13 +1927,13 @@ check('paired pack selection remains in the connected round builder until the ho
     }
 });
 
-check('card browser includes searchable deck, intensity, type, and category filters', () => {
+check('card browser includes searchable deck, type, and category filters without intensity', () => {
     const logic = fs.readFileSync('js/app-logic.js', 'utf8');
     const styles = fs.readFileSync('css/styles.css', 'utf8');
     const browser = logic.match(/function renderCardBrowserDrawerContent\(content, initialView = 'list'\) \{([\s\S]*?)\n\}/);
     if (!browser
         || !browser[1].includes('cardBrowserModuleFilter')
-        || !browser[1].includes('cardBrowserIntensityFilter')
+        || browser[1].includes('cardBrowserIntensityFilter')
         || !browser[1].includes('cardBrowserTypeFilter')
         || !browser[1].includes('cardBrowserCategoryFilter')
         || !browser[1].includes("checkbox.type = 'checkbox'")
@@ -2081,7 +2081,7 @@ check('card prompt and game controls use compact mobile sizing', () => {
 check('starting a round resets the game view scroll position', () => {
     const logic = fs.readFileSync('js/app-logic.js', 'utf8');
     const gameView = logic.match(/function showGameView\(\) \{([^}]*)\}/);
-    const roundSelection = logic.match(/function applyRoundSelection\(selection, startLight = false, questionCount = null\) \{([\s\S]*?)\n\}/);
+    const roundSelection = logic.match(/function applyRoundSelection\(selection, questionCount = null\) \{([\s\S]*?)\n\}/);
     if (!gameView || !gameView[1].includes("if (!document.querySelector('.modal-overlay:not(.hidden)')) window.scrollTo(0, 0);")) {
         throw new Error('entering the game does not reset scroll when no modal is open');
     }
@@ -2108,6 +2108,89 @@ check('exhausted decks do not silently replay previously played cards', () => {
     if (vm.runInContext('unspentDeck.length', context) !== 0) throw new Error('played card was replayed without permission');
     vm.runInContext('rebuildUnspentDeck(true)', context);
     if (vm.runInContext('unspentDeck[0]?.id', context) !== 'one') throw new Error('explicit replay did not include played cards');
+});
+
+check('rounds mix intensities without progression while preserving legacy After Hours classification', () => {
+    const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+    const context = vm.createContext({
+        window: { localStorage: storage, sessionStorage: storage },
+        localStorage: storage, sessionStorage: storage,
+        document: { body: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] },
+        console
+    });
+    vm.runInContext(fs.readFileSync('js/app-state.js', 'utf8'), context);
+    vm.runInContext(fs.readFileSync('js/app-logic.js', 'utf8'), context);
+    vm.runInContext(`
+        Math.random = () => 0.999;
+        masterDatabase = [
+            { id: 'four', pillar: 'closer', module: 'life', category: 'Trust', intensity: 4 },
+            { id: 'one', pillar: 'closer', module: 'life', category: 'Trust', intensity: 1 },
+            { id: 'three', pillar: 'closer', module: 'life', category: 'Other', intensity: 3 },
+            { id: 'two', pillar: 'closer', module: 'life', category: 'Other', intensity: 2 }
+        ];
+        activePillars = ['closer'];
+        activeMood = 'all';
+        activeIntensity = '1';
+        rebuildUnspentDeck();
+    `, context);
+    if (vm.runInContext("unspentDeck.map(card => card.id).join(',')", context) !== 'four,three,one,two') {
+        throw new Error('ordinary deck filtered by intensity or failed to separate categories');
+    }
+    if (vm.runInContext("buildProgressiveDeck(4, ['closer']).map(card => card.id).join(',')", context) !== 'four,one,three,two') {
+        throw new Error('Slow Burn sorted or excluded cards by intensity');
+    }
+    if (vm.runInContext("getMood(masterDatabase[0]) !== getMood(masterDatabase[1])", context)) {
+        throw new Error('intensity changed mood for otherwise matching cards');
+    }
+    if (vm.runInContext("getPillar({ module: 'sexuality', intensity: 3 })", context) !== 'afterhours') {
+        throw new Error('legacy After Hours classification changed');
+    }
+});
+
+check('Slow Burn finishes its selected deck and gates the optional After Hours phase', async () => {
+    const values = new Map();
+    const storage = {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value),
+        removeItem: key => values.delete(key)
+    };
+    const prompt = { style: {}, append() {}, innerHTML: '' };
+    const context = vm.createContext({
+        window: { localStorage: storage, sessionStorage: storage },
+        localStorage: storage, sessionStorage: storage,
+        document: {
+            body: { dataset: { pack: 'escalation' } },
+            getElementById: id => id === 'cardPrompt' ? prompt : null,
+            createElement: () => ({ style: {} })
+        },
+        confirm: () => false,
+        console
+    });
+    vm.runInContext(fs.readFileSync('js/app-state.js', 'utf8'), context);
+    vm.runInContext(fs.readFileSync('js/app-logic.js', 'utf8'), context);
+    vm.runInContext(`
+        masterDatabase = [{ id: 'remaining' }];
+        progressiveMode = true;
+        progressivePhase = 'nonexplicit';
+        unspentDeck = [];
+        rebuildUnspentDeck = () => { throw new Error('Slow Burn refilled after its selected cards'); };
+        stopModeTimer = () => {};
+        drawNextCard();
+        loadExplicitCards = async () => { globalThis.loaded = true; return true; };
+        openPlayModeModal = () => { globalThis.opened = true; };
+        showToast = message => { globalThis.notice = message; };
+    `, context);
+    context.window.roomRef = {};
+    await context.startProgressiveExplicit();
+    if (!context.notice || context.loaded || context.opened) throw new Error('Slow Burn started in a paired room');
+    context.window.roomRef = null;
+    await context.startProgressiveExplicit();
+    if (context.loaded || context.opened) throw new Error('After Hours started without age confirmation');
+    context.confirm = () => true;
+    await context.startProgressiveExplicit();
+    if (!context.loaded || !context.opened || !context.hasExplicitAgeConfirmation()) {
+        throw new Error('confirmed After Hours did not load before starting');
+    }
 });
 
 check('shared round skips do not repeat and alternating players finish the same deck', async () => {
@@ -2210,7 +2293,7 @@ check('shared round skips do not repeat and alternating players finish the same 
     if (explicitPayload.prompt || explicitPayload.passedCardIds.join(',') !== 'e,c') {
         throw new Error('After Hours cards did not privately sync shared passes');
     }
-    vm.runInContext("warmUpEnabled = true; rebuildUnspentDeck = () => { throw new Error('shared round refilled'); };", guest);
+    vm.runInContext("rebuildUnspentDeck = () => { throw new Error('shared round refilled'); };", guest);
     guest.advanceCard(true);
     if (vm.runInContext('currentCard !== null || unspentDeck.length !== 0', guest)) {
         throw new Error('shared round did not finish after the final pass');

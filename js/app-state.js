@@ -154,7 +154,6 @@ let activeTopics = null;
 let includeQuestions = true;
 let includeActivities = true;
 let includeMultipleChoice = true;
-let warmUpEnabled = false;
 const EXPLICIT_AGE_CONFIRMATION_KEY = 'closer_explicit_age_confirmed';
 const PLAYER_ONE_NAME_KEY = 'closer_player_one';
 const PLAYER_TWO_NAME_KEY = 'closer_player_two';

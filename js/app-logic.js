@@ -276,7 +276,7 @@ function rebuildUnspentDeck(includePlayed = false) {
     }
     const declustered = [...weightedCards];
     for (let i = 1; i < declustered.length; i++) {
-        if (declustered[i].category === declustered[i - 1].category && declustered[i].intensity === declustered[i - 1].intensity) {
+        if (declustered[i].category === declustered[i - 1].category) {
             for (let j = i + 1; j < declustered.length; j++) {
                 if (declustered[j].category !== declustered[i - 1].category) {
                     [declustered[i], declustered[j]] = [declustered[j], declustered[i]];
@@ -306,7 +306,6 @@ function getPillar(card) {
 }
 function getMood(card) {
     if (card.mood) return card.mood;
-    const intensity = Number(card.intensity) || 1;
     if (card.module === 'explicit') return 'spicy';
     const pillar = getPillar(card);
     const cat = (card.category || '').toLowerCase();
@@ -314,8 +313,8 @@ function getMood(card) {
     if (pillar === 'afterhours') return 'spicy';
     if (pillar === 'heat') {
         if (/kink|libido|mismatch|openness/.test(cat)) return 'spicy';
-        if (intensity === 1 && /flirt|ritual|playful|tease|teasing/.test(cat)) return 'playful';
-        if (intensity >= 2 && /desire|sensual|pleasure|initiation|intimacy|touch|past history/.test(cat)) return 'passionate';
+        if (/flirt|ritual|playful|tease|teasing/.test(cat)) return 'playful';
+        if (/desire|sensual|pleasure|initiation|intimacy|touch|past history/.test(cat)) return 'passionate';
         return 'romantic';
     }
     if (pillar === 'spark') {
@@ -334,7 +333,7 @@ function getMood(card) {
     }
     // closer
     if (/joy|appreciation|aftercare|our story|early relationship/.test(cat)) return 'tender';
-    if (/trust|safety/.test(cat)) return intensity >= 2 ? 'deep' : 'tender';
+    if (/trust|safety/.test(cat)) return 'tender';
     if (/conflict|repair|apolog|communication|dating through|regrets|growing up|college|lightbulb/.test(cat)) return 'reflective';
     return 'deep';
 }
@@ -362,9 +361,7 @@ function getFilteredCards() {
         const matchesCompareFirst = activeGameMode === 'compare-first';
         const matchesModule = true; // module filter replaced by pillar filter
         const matchesPillar = activePillars.length === 0 || activePillars.includes(getPillar(card));
-        const intensity = String(card.intensity);
         const matchesMode = true;
-        const matchesIntensity = true;
         const promptStyle = card.promptStyle || (card.contextType === 'action' ? 'activity' : 'question');
         const isMultipleChoice = Array.isArray(card.options) && card.options.length >= 2;
         const matchesPromptStyle = matchesCompareFirst
@@ -373,7 +370,7 @@ function getFilteredCards() {
             || activeTopics.includes(`${getPillar(card)}::${card.category || 'General'}`);
         if (favoritesOnly && !favoriteIds.includes(card.id)) return false;
         if (activeMood !== 'all' && getMood(card) !== activeMood) return false;
-        return matchesModule && matchesPillar && matchesMode && matchesIntensity && matchesPromptStyle
+        return matchesModule && matchesPillar && matchesMode && matchesPromptStyle
             && matchesTopic
             && (!matchesCompareFirst || isMultipleChoice);
     });
@@ -442,7 +439,7 @@ function startQuickGame(skipPlayModeCheck = false) {
         questions: selection.questions,
         activities: selection.activities,
         multipleChoice: selection.multipleChoice
-    }, selected === 'first-date', getRandomPackSize()).catch(error => {
+    }, getRandomPackSize()).catch(error => {
         console.error('Could not start quick pack:', error);
         showToast(`Could not start conversation: ${error.message}`);
     });
@@ -497,7 +494,7 @@ function startPackByKey(key, skipPlayModeCheck = false) {
         questions: pack.questions,
         activities: pack.activities,
         multipleChoice: pack.multipleChoice
-    }, false, getRandomPackSize()).catch(error => {
+    }, getRandomPackSize()).catch(error => {
         console.error('Could not start selected pack:', error);
         showToast(`Could not start conversation: ${error.message}`);
     });
@@ -516,21 +513,11 @@ function buildProgressiveDeck(count, pillars) {
     const filtered = getFilteredCards().filter(card => pillars.includes(card.pillar || 'closer'));
     const unplayed = filtered.filter(card => !playedCardIds.has(card.id));
     const pool = unplayed.length >= count ? unplayed : filtered;
-    const byIntensity = {};
-    pool.forEach(card => {
-        const level = Number(card.intensity) || 1;
-        if (!byIntensity[level]) byIntensity[level] = [];
-        byIntensity[level].push(card);
-    });
-    const ordered = [];
-    [1, 2, 3, 4].forEach(level => {
-        const arr = byIntensity[level] ? [...byIntensity[level]] : [];
-        for (let i = arr.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [arr[i], arr[j]] = [arr[j], arr[i]];
-        }
-        ordered.push(...arr);
-    });
+    const ordered = [...pool];
+    for (let i = ordered.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+    }
     return ordered.slice(0, count).map(card => ({ ...card }));
 }
 
@@ -550,7 +537,25 @@ function startProgressiveGame(skipPlayModeCheck = false) {
     showGameView();
 }
 
-function startProgressiveExplicit(skipPlayModeCheck = false) {
+async function startProgressiveExplicit(skipPlayModeCheck = false) {
+    if (window.roomRef) {
+        showToast('Slow Burn is not available in a paired room yet. Choose another pack to play together.');
+        return;
+    }
+    if (!hasExplicitAgeConfirmation()) {
+        if (!confirm('After Hours contains explicit adult content. Confirm that you are at least 18 to continue. This is self-attestation, not identity verification.')) return;
+        try {
+            localStorage.setItem(EXPLICIT_AGE_CONFIRMATION_KEY, 'true');
+        } catch (error) {
+            console.error('Could not save age confirmation:', error);
+            showToast('Could not save age confirmation. Check browser storage and try again.');
+            return;
+        }
+    }
+    if (!(await loadExplicitCards())) {
+        showToast('Could not load After Hours cards. Check your connection and try again.');
+        return;
+    }
     if (!skipPlayModeCheck) { openPlayModeModal(() => startProgressiveExplicit(true)); return; }
     progressiveMode = true;
     progressivePhase = 'explicit';
@@ -958,14 +963,11 @@ function updateRoundSummary() {
     const topicSummary = activeTopics === null
         ? 'All topics'
         : `${activeTopics.length} ${activeTopics.length === 1 ? 'topic' : 'topics'}`;
-    const levelSummary = activeIntensity === 'all'
-        ? 'All levels'
-        : `${activeIntensity === '1' ? 'Mild' : activeIntensity === '2' ? 'Moderate' : 'Wild'}`;
     if (!roundConfiguredByUser) {
         summary.textContent = '';
         summary.classList.add('hidden');
     } else {
-        summary.textContent = `${deckSummary} · ${topicSummary} · ${levelSummary}`;
+        summary.textContent = `${deckSummary} · ${topicSummary}`;
         summary.classList.remove('hidden');
     }
 }
@@ -976,25 +978,8 @@ function updateActiveModulePresentation() {
     const moduleMap = { spark: 'sexuality', heat: 'life', closer: 'life', together: 'life', afterhours: 'explicit' };
     document.body.dataset.module = moduleMap[pillar] || 'sexuality';
     document.body.dataset.pillar = pillar;
-    updateIntensityLabels(activeModule);
-    updateIntensityFilterVisibility();
     updateSectionView();
     updateRoundSummary();
-}
-
-function updateIntensityFilterVisibility() {
-    const onlyDeepConnection = activeModules.length === 1 && activeModules[0] === 'life';
-    const intensityBar = document.getElementById('intensityBar');
-    if (intensityBar) intensityBar.classList.toggle('hidden', onlyDeepConnection);
-    // round builder intensity group follows the checked decks
-    updateRoundIntensityVisibility();
-}
-
-function updateRoundIntensityVisibility() {
-    const checked = [...document.querySelectorAll('input[name="roundPillar"]:checked')].map(input => input.value);
-    const onlyDeepConnection = checked.length === 1 && checked[0] === 'life';
-    const group = document.getElementById('roundIntensityGroup');
-    if (group) group.classList.toggle('hidden', onlyDeepConnection);
 }
 
 function describeRoundForSwitch() {
@@ -1004,7 +989,7 @@ function describeRoundForSwitch() {
     return title ? `the ${title} pack` : 'a new round';
 }
 
-async function applyRoundSelection(selection, startLight = false, questionCount = null) {
+async function applyRoundSelection(selection, questionCount = null) {
     if (selection.modules.length === 0) {
         const status = document.getElementById('roundBuilderStatus');
         if (status) status.textContent = 'Choose at least one deck to start.';
@@ -1027,11 +1012,8 @@ async function applyRoundSelection(selection, startLight = false, questionCount 
     activePillars = (selection.modules && selection.modules.length) ? selection.modules : ['spark'];
     activeModules = [...activePillars];
     roundConfiguredByUser = true;
-    if (selection.modules.length === 1 && selection.modules[0] === 'life') {
-        selection.intensity = 'all';
-    }
     activeTopics = (selection.topics && selection.topics.length) ? selection.topics : null;
-    activeIntensity = startLight ? '0' : 'all';
+    activeIntensity = 'all';
     activeMood = selection.mood || 'all';
     includeQuestions = selection.questions;
     includeActivities = selection.activities;
@@ -1055,7 +1037,6 @@ roundStats = { played: 0, passed: 0 };
     activePromptStyle = includeQuestions && includeActivities
         ? 'all'
         : includeActivities ? 'activity' : 'question';
-    warmUpEnabled = startLight;
     if (activeGameMode === 'compare-first') exitCompareFirstMode();
     if (activeGameMode === 'deep') {
         activeGameMode = 'classic';
@@ -1159,12 +1140,10 @@ function openRoundBuilder(isEditing = false) {
         const status = document.getElementById('roundBuilderStatus');
         if (status) status.textContent = '';
         renderRoundTopics();
-        updateRoundIntensityVisibility();
         document.querySelectorAll('input[name="roundPillar"]').forEach(input => {
             input.onchange = () => {
                 activeTopics = null;
                 renderRoundTopics();
-                updateRoundIntensityVisibility();
                 updateRoundMatchCount();
             };
         });
@@ -1667,27 +1646,9 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
         return;
     }
     const sharedRoundFinished = !!(window.roomRef && sharedDeckRound && !browseMode && unspentDeck.length === 0);
-    if (activeGameMode !== 'compare-first' && unspentDeck.length === 0 && warmUpEnabled && !sharedRoundFinished) {
-        let nextLevel = Number(activeIntensity) + 1;
-        while (nextLevel <= 3 && unspentDeck.length === 0) {
-            activeIntensity = String(nextLevel);
-            rebuildUnspentDeck();
-            nextLevel += 1;
-        }
-        if (unspentDeck.length === 0) {
-            warmUpEnabled = false;
-            activeIntensity = '3';
-            rebuildUnspentDeck();
-        }
-        document.querySelectorAll('.intensity-btn').forEach(button => {
-            const selected = button.dataset.level === activeIntensity;
-            button.classList.toggle('active', selected);
-            button.setAttribute('aria-pressed', String(selected));
-        });
-        updateRoundSummary();
-    } else if (activeGameMode !== 'compare-first' && unspentDeck.length === 0 && !sharedRoundFinished) {
+    if (activeGameMode !== 'compare-first' && unspentDeck.length === 0 && !sharedRoundFinished) {
         const isCuratedPack = document.body.dataset.pack && document.body.dataset.pack !== 'escalation';
-        if (!isCuratedPack) {
+        if (!isCuratedPack && !progressiveMode) {
             rebuildUnspentDeck();
         }
     }
@@ -1735,7 +1696,6 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             if (nextCardBtn) nextCardBtn.disabled = true;
             const passCardBtn = document.getElementById('passCardBtn');
             if (passCardBtn) passCardBtn.disabled = true;
-            document.getElementById('warmUpNextBtn')?.classList.add('hidden');
             stopModeTimer();
             document.getElementById('actionTimerBar')?.classList.add('hidden');
             return;
@@ -1942,12 +1902,11 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
     if (nextCardBtn) nextCardBtn.disabled = true;
     const passCardBtn = document.getElementById('passCardBtn');
     if (passCardBtn) passCardBtn.disabled = true;
-    document.getElementById('warmUpNextBtn')?.classList.add('hidden');
     stopModeTimer();
     document.getElementById('actionTimerBar')?.classList.add('hidden');
     if (activeGameMode === 'compare-first') {
         const setupStatus = document.getElementById('compareFirstSetupStatus');
-        if (setupStatus) setupStatus.textContent = 'No multiple-choice cards match those module and level filters.';
+        if (setupStatus) setupStatus.textContent = 'No multiple-choice cards match those modules.';
     }
     return;
     }
@@ -2135,11 +2094,6 @@ async function selectModule(module) {
     });
     activeModule = module;
     activeIntensity = 'all';
-    document.querySelectorAll('.intensity-btn').forEach(button => {
-        const isActive = button.dataset.level === 'all';
-        button.classList.toggle('active', isActive);
-        button.setAttribute('aria-pressed', String(isActive));
-    });
     updateSectionView();
     updateRoundSummary();
     rebuildUnspentDeck();
@@ -2187,11 +2141,6 @@ function exitCompareFirstMode() {
             tab.classList.toggle('active', isActive);
             tab.setAttribute('aria-pressed', String(isActive));
         });
-        document.querySelectorAll('.intensity-btn').forEach(button => {
-            const isActive = button.dataset.level === activeIntensity;
-            button.classList.toggle('active', isActive);
-            button.setAttribute('aria-pressed', String(isActive));
-        });
         updateQuestionTypeSelection(activePromptStyle);
         updateSectionView();
     }
@@ -2208,9 +2157,8 @@ function exitCompareFirstMode() {
 async function startCompareFirstSession() {
     const status = document.getElementById('compareFirstSetupStatus');
     const modules = [...document.querySelectorAll('input[name="compareFirstModule"]:checked')].map(input => input.value);
-    const levels = [...document.querySelectorAll('input[name="compareFirstLevel"]:checked')].map(input => input.value);
-    if (modules.length === 0 || levels.length === 0) {
-        if (status) status.textContent = 'Choose at least one module and one level.';
+    if (modules.length === 0) {
+        if (status) status.textContent = 'Choose at least one module.';
         return;
     }
     if (!window.roomRef || !canControlCompareFirst()) {
@@ -2237,7 +2185,7 @@ async function startCompareFirstSession() {
         promptStyle: activePromptStyle
     };
     compareFirstModules = modules;
-    compareFirstLevels = levels;
+    compareFirstLevels = ['1', '2', '3', '4'];
     compareFirstRoundId = createCardRoundId();
     compareFirstRoundIndex = 0;
     activeGameMode = 'compare-first';
@@ -2257,7 +2205,7 @@ async function startCompareFirstSession() {
         exitCompareFirstMode();
         rebuildUnspentDeck();
         drawNextCard();
-        if (status) status.textContent = 'No multiple-choice cards match those module and level choices.';
+        if (status) status.textContent = 'No multiple-choice cards match those modules.';
         return;
     }
     document.getElementById('gameModeSelect').value = 'compare-first';
@@ -2547,8 +2495,6 @@ const undoBtn = document.getElementById('undoBtn');
     }
     const skipHint = document.getElementById('skipHint');
     if (skipHint) skipHint.classList.toggle('hidden', !canCurrentUserAdvanceCard());
-    const warmUpNextBtn = document.getElementById('warmUpNextBtn');
-    if (warmUpNextBtn) warmUpNextBtn.classList.toggle('hidden', !warmUpEnabled || Number(activeIntensity) >= 4);
 
     renderModeTimer();
     updateCompareFirstControls();
@@ -3268,10 +3214,6 @@ function renderCardBrowserDrawerContent(content, initialView = 'list') {
         { value: 'sexuality', text: 'Flame & Passion' },
         { value: 'explicit', text: 'Explicit' }
     ]);
-    const intensityControl = createFilter('Intensity', 'cardBrowserIntensityFilter', [
-        { value: 'all', text: 'All levels' },
-        ...[1, 2, 3, 4].map(level => ({ value: String(level), text: `Level ${level}` }))
-    ]);
     const typeControl = createFilter('Card type', 'cardBrowserTypeFilter', [
         { value: 'all', text: 'All types' },
         { value: 'question', text: 'Conversation' },
@@ -3279,7 +3221,6 @@ function renderCardBrowserDrawerContent(content, initialView = 'list') {
         { value: 'multiple-choice', text: 'Multiple choice' }
     ]);
     const moduleFilter = moduleControl.select;
-    const intensityFilter = intensityControl.select;
     const typeFilter = typeControl.select;
     const categoryControl = document.createElement('fieldset');
     categoryControl.className = 'card-browser-category-filter';
@@ -3317,7 +3258,7 @@ function renderCardBrowserDrawerContent(content, initialView = 'list') {
             categoryList.appendChild(label);
         });
     };
-    filters.append(moduleControl.label, intensityControl.label, typeControl.label);
+    filters.append(moduleControl.label, typeControl.label);
     content.appendChild(filters);
     content.appendChild(categoryControl);
 
@@ -3381,13 +3322,12 @@ function renderCardBrowserDrawerContent(content, initialView = 'list') {
             const matchesQuery = !query || [card.prompt, card.category, card.module]
                 .some(value => String(value || '').toLowerCase().includes(query));
             const matchesModule = moduleFilter.value === 'all' || (card.module || 'general') === moduleFilter.value;
-            const matchesIntensity = intensityFilter.value === 'all' || String(card.intensity || 1) === intensityFilter.value;
             const isMultipleChoice = Array.isArray(card.options) && card.options.length >= 2;
             const promptStyle = card.promptStyle || (card.contextType === 'action' ? 'activity' : 'question');
             const cardType = isMultipleChoice ? 'multiple-choice' : promptStyle === 'activity' ? 'activity' : 'question';
             const matchesType = typeFilter.value === 'all' || cardType === typeFilter.value;
             const matchesCategory = selectedCategories.size === 0 || selectedCategories.has(String(card.category || 'General'));
-            return matchesQuery && matchesModule && matchesIntensity && matchesType && matchesCategory;
+            return matchesQuery && matchesModule && matchesType && matchesCategory;
         });
         matchingCardCount = matchingCards.length;
         currentCards = matchingCards.slice(0, displayedLimit);
@@ -3528,13 +3468,10 @@ function renderCardBrowserDrawerContent(content, initialView = 'list') {
         refreshCategoryOptions();
         renderList();
     });
-    [intensityFilter, typeFilter].forEach(filter => {
-        filter.addEventListener('change', renderList);
-    });
+    typeFilter.addEventListener('change', renderList);
     clearFiltersButton.addEventListener('click', () => {
         searchInput.value = '';
         moduleFilter.value = 'all';
-        intensityFilter.value = 'all';
         typeFilter.value = 'all';
         explicitLoadFailed = false;
         cancelExplicitCardBrowserFilter();
@@ -3614,7 +3551,6 @@ function renderMyDecks() {
             activePromptStyle = 'all';
             activeQuestionCount = null;
             favoritesOnly = false;
-            warmUpEnabled = false;
             progressiveMode = false;
             progressivePhase = null;
             roundStats = { played: 0, passed: 0 };
@@ -3757,18 +3693,12 @@ function renderPartnerCards() {
             activeGameMode = 'classic';
             activeIntensity = 'all';
             includeMultipleChoice = true;
-            warmUpEnabled = false;
             document.querySelectorAll('.module-tab').forEach(tab => {
                 const isActive = tab.dataset.module === activeModule;
                 tab.classList.toggle('active', isActive);
                 tab.setAttribute('aria-pressed', String(isActive));
             });
             document.getElementById('gameModeSelect').value = 'classic';
-            document.querySelectorAll('.intensity-btn').forEach(button => {
-                const isActive = button.dataset.level === 'all';
-                button.classList.toggle('active', isActive);
-                button.setAttribute('aria-pressed', String(isActive));
-            });
             updateQuestionTypeSelection('all');
             renderModeTimer();
             updateRoundSummary();
@@ -4162,7 +4092,6 @@ function updateSectionView() {
     const isWild = activeModule === 'secrets';
     const isExplicit = !isWild && activeModules.includes('explicit');
     document.body.dataset.module = isWild ? 'secrets' : activeModules.length === 1 ? activeModules[0] : 'sexuality';
-    updateIntensityLabels();
     document.getElementById('cardContainer')?.classList.toggle('hidden', isWild);
     document.querySelector('.response-section')?.classList.toggle('hidden', isWild);
     document.getElementById('appStatus')?.classList.toggle('hidden', isWild);
@@ -4170,26 +4099,6 @@ function updateSectionView() {
     document.getElementById('wildUnspokenPanel')?.classList.toggle('hidden', !isWild);
     document.getElementById('explicitContentNotice')?.classList.toggle('hidden', !isExplicit);
     if (isWild) renderWildRevealEntries();
-}
-
-function updateIntensityLabels(module = activeModule) {
-    const labels = module === 'sexuality'
-        ? ['Flirty', 'Sensual', 'Steamy', 'Extreme']
-        : module === 'explicit'
-            ? ['Warm-up', 'Direct', 'Detailed', 'Extreme']
-        : ['Mild', 'Moderate', 'Wild', 'Extreme'];
-
-    document.querySelectorAll('.intensity-btn[data-level]').forEach(button => {
-        const level = Number(button.dataset.level);
-        if (level >= 1 && level <= 4) button.textContent = labels[level - 1];
-    });
-
-    const deepOption = document.querySelector('#gameModeSelect option[value="deep"]');
-    if (deepOption) {
-        deepOption.textContent = module === 'sexuality'
-            ? 'Deep talk · Steamy cards + reflection timer'
-            : 'Deep talk · Level 3 + reflection timer';
-    }
 }
 
 function updateCustomIntensityLabels(module) {
@@ -5763,7 +5672,7 @@ async function openSelectedSimpleGame(game, settings = null) {
             const started = await applyRoundSelection({
                 modules: settings?.categories ?? ['spark', 'heat', 'closer', 'together'],
                 topics: settings?.topics ?? null, mood: 'all', questions: true, activities: false, multipleChoice: false
-            }, false, settings?.count ?? 20);
+            }, settings?.count ?? 20);
             if (!started) {
                 if (modal && previousPack !== undefined) modal.dataset.selectedPack = previousPack;
                 if (previousBodyPack !== undefined) document.body.dataset.pack = previousBodyPack;

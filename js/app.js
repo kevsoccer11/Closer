@@ -174,11 +174,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const status = document.getElementById('roundBuilderStatus');
                     if (status) status.textContent = window.roomRef
                         ? 'Slow Burn is not available in a paired room yet. Choose another pack to play together.'
-                        : 'Slow Burn uses its own progressive round length.';
+                        : 'Slow Burn uses its own round length.';
                     const matchCount = document.getElementById('roundMatchCount');
                     if (matchCount) matchCount.textContent = window.roomRef
                         ? 'Choose another pack for this paired room.'
-                        : 'Slow Burn uses a progressive round.';
+                        : 'Slow Burn uses its own round.';
                     const startButton = document.getElementById('startRoundBtn');
                     if (startButton) startButton.disabled = Boolean(window.roomRef);
                     return;
@@ -200,24 +200,6 @@ document.addEventListener('DOMContentLoaded', () => {
             packCard.setAttribute('aria-pressed', 'false');
         });
     });
-    document.getElementById('warmUpNextBtn')?.addEventListener('click', async () => {
-        if (!warmUpEnabled || Number(activeIntensity) >= 4) return;
-        if (!canCurrentUserAdvanceCard()) {
-            setCardActionStatus(`It is ${getPlayerIdentifier(activeTurn)}'s turn to advance.`);
-            return;
-        }
-        activeIntensity = String(Number(activeIntensity) + 1);
-        document.querySelectorAll('.intensity-btn').forEach(button => {
-            const selected = button.dataset.level === activeIntensity;
-            button.classList.toggle('active', selected);
-            button.setAttribute('aria-pressed', String(selected));
-        });
-        updateRoundSummary();
-        rebuildUnspentDeck();
-        if (window.roomRef && isSeatedRoomMember()) await publishRoundDeck(); else sharedDeckRound = null;
-        drawNextCard();
-    });
-
     document.getElementById('createRoundFromSettingsBtn')?.addEventListener('click', openRoundBuilder);
     document.getElementById('homeCreateDeckBtn')?.addEventListener('click', () => {
         openRoundBuilder();
@@ -565,9 +547,8 @@ setTimeout(() => {
         } else if (target.matches('input[name="roundPillar"]')) {
             activeTopics = null;
             renderRoundTopics();
-            updateRoundIntensityVisibility();
             updateRoundMatchCount();
-        } else if (target.matches('#roundTopics input[type="checkbox"], input[name="roundMood"], input[name="roundIntensity"], #includeQuestions, #includeActivities, #includeMultipleChoice')) {
+        } else if (target.matches('#roundTopics input[type="checkbox"], input[name="roundMood"], #includeQuestions, #includeActivities, #includeMultipleChoice')) {
             updateRoundMatchCount();
         }
     });
@@ -575,7 +556,6 @@ setTimeout(() => {
         includeMultipleChoice = event.currentTarget.checked;
         const builderToggle = document.getElementById('includeMultipleChoice');
         if (builderToggle) builderToggle.checked = includeMultipleChoice;
-        warmUpEnabled = false;
         updateRoundSummary();
         rebuildUnspentDeck();
         drawNextCard();
@@ -642,9 +622,6 @@ document.getElementById('startRoundBtn')?.addEventListener('click', () => {
                 document.querySelectorAll('input[name="compareFirstModule"]').forEach(input => {
                     input.checked = selectedModules.includes(input.value);
                 });
-                document.querySelectorAll('input[name="compareFirstLevel"]').forEach(input => {
-                    input.checked = activeIntensity === 'all' || activeIntensity === input.value;
-                });
                 compareSetup.classList.remove('hidden');
                 return;
             }
@@ -652,11 +629,6 @@ document.getElementById('startRoundBtn')?.addEventListener('click', () => {
             if (activeGameMode === 'compare-first') exitCompareFirstMode();
             activeGameMode = gameModeSelect.value;
             activeIntensity = 'all';
-            document.querySelectorAll('.intensity-btn').forEach(btn => {
-                const isActive = btn.dataset.level === 'all';
-                btn.classList.toggle('active', isActive);
-                btn.setAttribute('aria-pressed', String(isActive));
-            });
             renderModeTimer();
             rebuildUnspentDeck();
             drawNextCard();
@@ -1281,7 +1253,6 @@ document.getElementById('settingsShortcutsBtn').onclick = () => openDrawer('Keyb
                     });
                     const selectedStyle = btn.dataset.promptStyle;
                     if (typeof updateQuestionTypeSelection === 'function') updateQuestionTypeSelection(selectedStyle, true);
-                    warmUpEnabled = false;
                     updateRoundSummary();
                     rebuildUnspentDeck();
                     drawNextCard();
@@ -1348,30 +1319,6 @@ document.getElementById('settingsShortcutsBtn').onclick = () => openDrawer('Keyb
         pendingExplicitRoomConsent = false;
         cancelExplicitCardBrowserFilter();
         setModalOpen(document.getElementById('explicitAgeGate'), false);
-    });
-
-    // 10. Intensity Level Filter Buttons
-    document.querySelectorAll('.intensity-btn').forEach(btn => {
-        btn.onclick = (e) => {
-            e.stopPropagation();
-            if (isCompareFirstSessionActive() && !canControlCompareFirst()) {
-                setCardActionStatus('Join a room to control the Compare First session.');
-                return;
-            }
-            if (activeGameMode === 'compare-first') exitCompareFirstMode();
-            document.querySelectorAll('.intensity-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            document.querySelectorAll('.intensity-btn').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
-            activeIntensity = btn.dataset.level;
-            warmUpEnabled = false;
-            if (activeGameMode === 'deep' && activeIntensity !== 'all' && activeIntensity !== '3') {
-                activeGameMode = 'classic';
-                document.getElementById('gameModeSelect').value = activeGameMode;
-                renderModeTimer();
-            }
-            rebuildUnspentDeck();
-            drawNextCard();
-        };
     });
 
     // 10b/11. Mood & prompt-style filters are wired when the Settings drawer opens (see toolsBtn handler).
@@ -1554,12 +1501,6 @@ document.getElementById('settingsShortcutsBtn').onclick = () => openDrawer('Keyb
             activePromptStyle = promptStyle;
             updateQuestionTypeSelection(promptStyle);
             activeIntensity = 'all';
-            updateIntensityLabels();
-            document.querySelectorAll('.intensity-btn').forEach(btn => {
-                const isActive = btn.dataset.level === 'all';
-                btn.classList.toggle('active', isActive);
-                btn.setAttribute('aria-pressed', String(isActive));
-            });
 
             rebuildUnspentDeck();
             drawNextCard();
@@ -1642,7 +1583,7 @@ document.getElementById('settingsShortcutsBtn').onclick = () => openDrawer('Keyb
     if (!readStoredValue('closer_onboarded')) {
         localStorage.setItem('closer_onboarded', 'true');
         setTimeout(() => {
-            openDrawer('Welcome to Closer', `<div class="drawer-item"><p><strong>Create a round</strong> to choose decks, topics, and intensity.</p><p><strong>Turn-taking</strong> shows whose turn it is; pass anytime if it is your turn.</p><p><strong>Wild & Unspoken</strong> is a private space for secrets and fantasies.</p><p><strong>Settings</strong> holds filters, players, and privacy options.</p></div>`);
+            openDrawer('Welcome to Closer', `<div class="drawer-item"><p><strong>Create a round</strong> to choose decks and topics.</p><p><strong>Turn-taking</strong> shows whose turn it is; pass anytime if it is your turn.</p><p><strong>Wild & Unspoken</strong> is a private space for secrets and fantasies.</p><p><strong>Settings</strong> holds filters, players, and privacy options.</p></div>`);
         }, 600);
     }
             toggleShareKeyBtn.textContent = isVisible ? 'Show key' : 'Hide key';
@@ -1821,7 +1762,7 @@ document.getElementById('settingsShortcutsBtn').onclick = () => openDrawer('Keyb
     // Onboarding interactive tour.
     const onboardingSteps = [
         { title: 'Play', text: 'Tap Play to return home and start a conversation.' },
-        { title: 'Create a round', text: 'Choose decks, topics, and intensity, then start.' },
+        { title: 'Create a round', text: 'Choose decks and topics, then start.' },
         { title: 'Card controls', text: 'Use Next, Pass, and Undo while playing.' },
         { title: 'Explore', text: 'Browse packs and themed experiences.' },
         { title: 'Settings', text: 'Customize appearance, accessibility, and decks.' }
