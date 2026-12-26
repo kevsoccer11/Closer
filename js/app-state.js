@@ -157,15 +157,20 @@ let includeMultipleChoice = true;
 const EXPLICIT_AGE_CONFIRMATION_KEY = 'closer_explicit_age_confirmed';
 const PLAYER_ONE_NAME_KEY = 'closer_player_one';
 const PLAYER_TWO_NAME_KEY = 'closer_player_two';
+const GENDER_OPTIONS = ['male', 'female'];
 const PLAYER_ICONS = ['❤️', '⭐', '🌙', '☀️', '🔥', '🌿', '🪐', '🦊', '🐻', '🦋'];
 let playerNames = {
     host: {
         name: readStoredValue(`${PLAYER_ONE_NAME_KEY}_name`) || 'Player 1',
-        icon: readStoredValue(`${PLAYER_ONE_NAME_KEY}_icon`) || '❤️'
+        icon: readStoredValue(`${PLAYER_ONE_NAME_KEY}_icon`) || '❤️',
+        gender: GENDER_OPTIONS.includes(readStoredValue(`${PLAYER_ONE_NAME_KEY}_gender`))
+            ? readStoredValue(`${PLAYER_ONE_NAME_KEY}_gender`) : null
     },
     partner: {
         name: readStoredValue(`${PLAYER_TWO_NAME_KEY}_name`) || 'Player 2',
-        icon: readStoredValue(`${PLAYER_TWO_NAME_KEY}_icon`) || '⭐'
+        icon: readStoredValue(`${PLAYER_TWO_NAME_KEY}_icon`) || '⭐',
+        gender: GENDER_OPTIONS.includes(readStoredValue(`${PLAYER_TWO_NAME_KEY}_gender`))
+            ? readStoredValue(`${PLAYER_TWO_NAME_KEY}_gender`) : null
     }
 };
 let roomDisplayNames = {};

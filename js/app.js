@@ -435,8 +435,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (pnForm) {
         pnForm.addEventListener('submit', (e) => {
             e.preventDefault();
-            savePlayerIdentity(0, document.getElementById('pn1Name').value, document.getElementById('pn1Icon').value);
-            savePlayerIdentity(1, document.getElementById('pn2Name').value, document.getElementById('pn2Icon').value);
+            savePlayerIdentity(0, document.getElementById('pn1Name').value, document.getElementById('pn1Icon').value,
+                document.getElementById('pn1Gender').value);
+            savePlayerIdentity(1, document.getElementById('pn2Name').value, document.getElementById('pn2Icon').value,
+                document.getElementById('pn2Gender').value);
             const st = document.getElementById('playerNamesStatus');
             if (st) st.textContent = 'Names saved.';
 setTimeout(() => {
@@ -994,11 +996,15 @@ const addSharedBtn = document.getElementById('addCurrentToSharedDeckBtn');
                 <input id="playerOneName" type="text" maxlength="24" autocomplete="nickname">
                 <label for="playerOneIcon">${paired ? 'Host icon' : 'Player 1 icon'}</label>
                 <select id="playerOneIcon">${PLAYER_ICONS.map(icon => `<option value="${icon}">${icon}</option>`).join('')}</select>
+                <label for="playerOneGender">${paired ? 'Host gender' : 'Player 1 gender'}</label>
+                <select id="playerOneGender"><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option></select>
                 <label for="playerTwoName">${paired ? 'Partner name' : 'Player 2 name'}</label>
                 <input id="playerTwoName" type="text" maxlength="24" autocomplete="nickname">
                 <label for="playerTwoIcon">${paired ? 'Partner icon' : 'Player 2 icon'}</label>
                 <select id="playerTwoIcon">${PLAYER_ICONS.map(icon => `<option value="${icon}">${icon}</option>`).join('')}</select>
-                <p class="publish-note">${paired ? 'Your name and icon sync to your partner. Only you can change your own identifier.' : 'Names and icons stay on this device. In a paired room, each person sets their own identifier.'}</p>
+                <label for="playerTwoGender">${paired ? 'Partner gender' : 'Player 2 gender'}</label>
+                <select id="playerTwoGender"><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option></select>
+                <p class="publish-note">${paired ? 'Your name, icon, and optional gender sync to your partner. Only you can change your own identifier.' : 'Names and gender selections stay on this device.'}</p>
                 <button class="btn-primary" type="submit">Save identifiers</button>
                 <p id="playerIdentityStatus" class="publish-status" role="status" aria-live="polite"></p>
             `;
@@ -1006,12 +1012,15 @@ const addSharedBtn = document.getElementById('addCurrentToSharedDeckBtn');
                 const inputSuffix = index === 0 ? 'One' : 'Two';
                 const nameInput = identityForm.querySelector(`#player${inputSuffix}Name`);
                 const iconSelect = identityForm.querySelector(`#player${inputSuffix}Icon`);
+                const genderSelect = identityForm.querySelector(`#player${inputSuffix}Gender`);
                 const identity = paired ? roomDisplayNames[role] || playerNames[role] : playerNames[role];
                 nameInput.value = identity.name;
                 iconSelect.value = identity.icon;
+                genderSelect.value = identity.gender || '';
                 if (paired && index !== ownIndex) {
                     nameInput.disabled = true;
                     iconSelect.disabled = true;
+                    genderSelect.disabled = true;
                 }
             }
             identityForm.onsubmit = event => {
@@ -1019,10 +1028,13 @@ const addSharedBtn = document.getElementById('addCurrentToSharedDeckBtn');
                 const status = identityForm.querySelector('#playerIdentityStatus');
                 if (paired) {
                     const index = ownIndex + 1;
-                    savePlayerIdentity(ownIndex, identityForm.querySelector(`#player${index}Name`).value, identityForm.querySelector(`#player${index}Icon`).value);
+                    savePlayerIdentity(ownIndex, identityForm.querySelector(`#player${index}Name`).value,
+                        identityForm.querySelector(`#player${index}Icon`).value, identityForm.querySelector(`#player${index}Gender`).value);
                 } else {
-                    savePlayerIdentity(0, identityForm.querySelector('#playerOneName').value, identityForm.querySelector('#playerOneIcon').value);
-                    savePlayerIdentity(1, identityForm.querySelector('#playerTwoName').value, identityForm.querySelector('#playerTwoIcon').value);
+                    savePlayerIdentity(0, identityForm.querySelector('#playerOneName').value,
+                        identityForm.querySelector('#playerOneIcon').value, identityForm.querySelector('#playerOneGender').value);
+                    savePlayerIdentity(1, identityForm.querySelector('#playerTwoName').value,
+                        identityForm.querySelector('#playerTwoIcon').value, identityForm.querySelector('#playerTwoGender').value);
                 }
                 if (status) status.textContent = 'Identifiers saved.';
                 setTimeout(() => closeDrawer(), 600);

@@ -810,10 +810,10 @@
     </nav>
     <!-- Project Scripts -->
     <script src="js/firebase-config.js?v=425"></script>
-    <script src="js/app-state.js?v=426"></script>
-    <script src="js/app-logic.js?v=515"></script>
+    <script src="js/app-state.js?v=427"></script>
+    <script src="js/app-logic.js?v=517"></script>
     <script src="js/compare-first.js?v=533"></script>
-    <script src="js/app.js?v=430"></script>
+    <script src="js/app.js?v=431"></script>
 
     <script>
         if ('serviceWorker' in navigator) {
@@ -972,10 +972,23 @@
             <input id="pn1Name" type="text" maxlength="24" autocomplete="nickname">
             <label for="pn1Icon">Player 1 icon</label>
             <select id="pn1Icon"></select>
+            <label for="pn1Gender">Player 1 gender</label>
+            <select id="pn1Gender">
+                <option value="">Not specified</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+            </select>
             <label for="pn2Name">Player 2 name</label>
             <input id="pn2Name" type="text" maxlength="24" autocomplete="nickname">
             <label for="pn2Icon">Player 2 icon</label>
             <select id="pn2Icon"></select>
+            <label for="pn2Gender">Player 2 gender</label>
+            <select id="pn2Gender">
+                <option value="">Not specified</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+            </select>
+            <p class="publish-note">Set both players to filter explicitly targeted questions. Leaving either unspecified keeps all questions. This is an approximate content filter, not a measure of anatomy or preference. In paired rooms, selections are shared with your partner.</p>
             <button class="btn-primary" type="submit">Save names</button>
             <p id="playerNamesStatus" class="pair-status" role="status" aria-live="polite"></p>
         </form>
@@ -996,6 +1009,13 @@
             <input id="roomIdentityName" type="text" maxlength="24" autocomplete="nickname" required aria-describedby="roomIdentityError">
             <label for="roomIdentityIcon">Your emoji</label>
             <select id="roomIdentityIcon"></select>
+            <label for="roomIdentityGender">Your gender (optional)</label>
+            <select id="roomIdentityGender">
+                <option value="">Not specified</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+            </select>
+            <p class="publish-note">Used to choose relevant questions when both players specify a gender. This is an approximate content filter, not a measure of anatomy or preference. In a paired room, this selection is shared with your partner.</p>
             <p id="roomIdentityError" class="pair-status" role="alert" aria-live="assertive"></p>
             <button class="btn-primary" id="roomIdentitySubmit" type="submit" disabled>Continue</button>
             <button class="btn-secondary" id="roomIdentityCancel" type="button">Cancel</button>

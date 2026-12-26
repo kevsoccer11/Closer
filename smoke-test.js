@@ -383,24 +383,92 @@ check('Room identity form collects a name and supports cancellation', async () =
     const source = fs.readFileSync('js/app-logic.js', 'utf8');
     const start = source.indexOf('function promptRoomIdentity(');
     const end = source.indexOf('\nasync function createRoom', start);
-    const nodes = Object.fromEntries(['roomIdentityModal', 'roomIdentityForm', 'roomIdentityName', 'roomIdentityIcon',
+    const nodes = Object.fromEntries(['roomIdentityModal', 'roomIdentityForm', 'roomIdentityName', 'roomIdentityIcon', 'roomIdentityGender',
         'roomIdentitySubmit', 'roomIdentityCancel', 'roomIdentityError'].map(id => [id, {
         value: '', checked: true, classList: { toggle(name, hidden) { this.hidden = hidden; } },
         addEventListener() {}, removeEventListener() {}, focus() {}
     }]));
     const context = vm.createContext({
         document: { getElementById: id => nodes[id] },
-        playerNames: { host: { name: 'Host', icon: '⭐' }, partner: { name: 'Guest', icon: '⭐' } },
+        playerNames: { host: { name: 'Host', icon: '⭐', gender: 'female' }, partner: { name: 'Guest', icon: '⭐' } },
         PLAYER_ICONS: ['⭐'], PLAYER_ONE_NAME_KEY: 'one', PLAYER_TWO_NAME_KEY: 'two',
+        GENDER_OPTIONS: ['male', 'female'],
         localStorage: { getItem: () => 'Guest' }, setModalOpen() {}
     });
     vm.runInContext(source.slice(start, end), context);
     const pending = context.promptRoomIdentity('partner');
+    nodes.roomIdentityGender.value = 'male';
     nodes.roomIdentityForm.onsubmit({ preventDefault() {} });
-    if ((await pending).name !== 'Guest') throw new Error('identity was not returned');
+    const identity = await pending;
+    if (identity.name !== 'Guest' || identity.gender !== 'male') throw new Error('identity or gender was not returned');
     const standard = context.promptRoomIdentity('host');
     nodes.roomIdentityCancel.onclick();
     if (await standard !== null) throw new Error('cancel did not abort room entry');
+});
+
+check('optional player genders filter targeted questions without changing prompts', () => {
+    const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+    const context = vm.createContext({
+        window: { localStorage: storage, sessionStorage: storage, currentRoomRole: null },
+        localStorage: storage, sessionStorage: storage,
+        document: { body: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] },
+        console
+    });
+    vm.runInContext(fs.readFileSync('js/app-state.js', 'utf8'), context);
+    vm.runInContext(fs.readFileSync('js/app-logic.js', 'utf8'), context);
+    vm.runInContext(`
+        playerNames.host.gender = 'female';
+        playerNames.partner.gender = 'female';
+        activePillars = [];
+        masterDatabase = [
+            { id: 'blow-job', module: 'explicit', pillar: 'afterhours', category: 'Blowjobs', prompt: 'How do you feel about blowjobs?', promptStyle: 'question', targetGender: 'male' },
+            { id: 'oral', module: 'explicit', pillar: 'afterhours', category: 'Eating Out', prompt: 'How do you feel about eating out?', promptStyle: 'question', targetGender: 'female' },
+            { id: 'clit', module: 'explicit', pillar: 'afterhours', category: 'Toys', prompt: 'Do you want a toy on your clit?', promptStyle: 'question', targetGender: 'female' },
+            { id: 'neutral', module: 'life', pillar: 'closer', category: 'Trust', prompt: 'What helps you feel close?', promptStyle: 'question' },
+            { id: 'mixed', module: 'explicit', pillar: 'afterhours', category: 'Dirty Talk', prompt: 'Do you like cock or cunt?', promptStyle: 'question', targetGender: 'any' }
+        ];
+    `, context);
+    const ids = context.getFilteredCards().map(card => card.id).sort().join(',');
+    if (ids !== 'clit,mixed,neutral,oral') throw new Error(`female players received unsuitable questions: ${ids}`);
+    const source = vm.runInContext("masterDatabase.find(card => card.id === 'oral').prompt", context);
+    if (source !== 'How do you feel about eating out?') throw new Error('question wording was changed');
+    vm.runInContext("playerNames.host.gender = null;", context);
+    if (context.getFilteredCards().length !== 5) throw new Error('unset gender did not retain all questions');
+    if (context.getCardGenderTarget({ category: 'Blowjobs', prompt: 'How do you feel about blowjobs?' }) !== null
+        || context.getCardGenderTarget({ prompt: 'A male-targeted prompt', targetGender: 'female' }) !== 'female'
+        || context.getCardGenderTarget({ prompt: 'A general prompt', targetGender: 'any' }) !== null) {
+        throw new Error('question targeting did not follow explicit metadata or default untagged cards to general');
+    }
+    vm.runInContext(`
+        playerNames.host.gender = 'female';
+        playerNames.partner.gender = 'male';
+        activeTurn = 0;
+        unspentDeck = [{ id: 'blow-job', targetGender: 'male', category: 'Blowjobs', prompt: 'How do you feel about blowjobs?' }];
+        moveNextGenderTargetedCardToTop();
+    `, context);
+    if (vm.runInContext('activeTurn', context) !== 1) {
+        throw new Error('gender-targeted card did not route to the matching player');
+    }
+});
+
+check('paired player gender selections sync with the room profile', async () => {
+    const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+    const writes = [];
+    const roomRef = { child: path => ({ set: async value => writes.push([path, value]) }) };
+    const context = vm.createContext({
+        window: { localStorage: storage, sessionStorage: storage, currentRoomRole: 'host', roomRef },
+        localStorage: storage, sessionStorage: storage,
+        document: { body: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] },
+        console
+    });
+    vm.runInContext(fs.readFileSync('js/app-state.js', 'utf8'), context);
+    vm.runInContext(fs.readFileSync('js/app-logic.js', 'utf8'), context);
+    context.savePlayerIdentity(0, 'Host', '❤️', 'female');
+    await Promise.resolve();
+    if (writes.length !== 1 || writes[0][0] !== 'playerNames/host' || writes[0][1].gender !== 'female'
+        || vm.runInContext('getPlayerGender(0)', context) !== 'female') {
+        throw new Error('paired room identity did not include the selected gender');
+    }
 });
 
 check('Simple play restores conversation filters when a switch is cancelled', async () => {

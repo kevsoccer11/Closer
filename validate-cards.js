@@ -10,6 +10,7 @@ const VALID_MODULES = new Set(['sexuality', 'life', 'explicit']);
 const VALID_CONTEXT = new Set(['story', 'action', 'consent', 'poll', 'alignment', 'discovery', 'humor', 'reflection', 'vulnerability', 'preference', 'game', 'flirting', 'intimacy', 'growth', 'trial', 'connection', 'trust', 'fantasy', 'honesty', 'sensory', 'nostalgia', 'thrill', 'spontaneity', 'anticipation', 'playful', 'couple']);
 const VALID_STYLES = new Set(['question', 'activity']);
 const VALID_PILLARS = new Set(['spark', 'heat', 'closer', 'together', 'afterhours']);
+const VALID_GENDER_TARGETS = new Set(['male', 'female', 'any']);
 
 if (!data || !Array.isArray(data.cards)) {
   errors.push('Top-level "cards" must be an array.');
@@ -27,6 +28,7 @@ if (!data || !Array.isArray(data.cards)) {
     if (card.pillar !== undefined && !VALID_PILLARS.has(card.pillar)) errors.push(`${loc}: invalid pillar ${card.pillar}`);
     else if (ids.has(card.id)) errors.push(`${loc}: duplicate id ${card.id}`);
     else ids.add(card.id);
+    if (card.targetGender !== undefined && !VALID_GENDER_TARGETS.has(card.targetGender)) errors.push(`${loc}: invalid targetGender ${card.targetGender}`);
     if (!VALID_MODULES.has(card.module)) errors.push(`${loc}: invalid module ${card.module}`);
     if (typeof card.category !== 'string' || card.category.length === 0 || card.category.length > 50) errors.push(`${loc}: invalid category`);
     if (![1, 2, 3, 4].includes(card.intensity)) errors.push(`${loc}: invalid intensity ${card.intensity}`);

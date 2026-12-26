@@ -286,7 +286,8 @@ function rebuildUnspentDeck(includePlayed = false) {
         }
     }
     unspentDeck = activeQuestionCount ? declustered.slice(0, activeQuestionCount) : declustered;
-roundTotalCards = unspentDeck.length;
+    moveNextGenderTargetedCardToTop();
+    roundTotalCards = unspentDeck.length;
 }
 
 function getPillar(card) {
@@ -304,6 +305,28 @@ function getPillar(card) {
     if (/home|money|financ|work|career|family|community|friends|gathering|health|caregiv|aging|retirement|future|life stages|relocation|disab|technology/.test(cat)) return 'together';
     return 'closer';
 }
+function getCardGenderTarget(card) {
+    return card?.targetGender === 'male' || card?.targetGender === 'female'
+        ? card.targetGender : null;
+}
+
+function getPlayerGender(index) {
+    const role = index === 0 ? 'host' : 'partner';
+    const paired = window.currentRoomRole === 'host' || window.currentRoomRole === 'partner';
+    const gender = paired ? roomDisplayNames[role]?.gender : playerNames[role]?.gender;
+    return GENDER_OPTIONS.includes(gender) ? gender : null;
+}
+
+function hasGenderProfilePair() {
+    return getPlayerGender(0) !== null && getPlayerGender(1) !== null;
+}
+
+function isCardAvailableForPlayers(card) {
+    const target = getCardGenderTarget(card);
+    if (!target || !hasGenderProfilePair()) return true;
+    return getPlayerGender(0) === target || getPlayerGender(1) === target;
+}
+
 function getMood(card) {
     if (card.mood) return card.mood;
     if (card.module === 'explicit') return 'spicy';
@@ -355,12 +378,13 @@ function getFilteredCards() {
         const deck = customDecks.find(item => item.id === activeDeckId);
         if (!deck) return [];
         const cardIds = new Set(deck.cardIds);
-        return masterDatabase.filter(card => cardIds.has(card.id));
+        return masterDatabase.filter(card => cardIds.has(card.id) && isCardAvailableForPlayers(card));
     }
     return masterDatabase.filter(card => {
         const matchesCompareFirst = activeGameMode === 'compare-first';
         const matchesModule = true; // module filter replaced by pillar filter
         const matchesPillar = activePillars.length === 0 || activePillars.includes(getPillar(card));
+        const matchesGender = isCardAvailableForPlayers(card);
         const matchesMode = true;
         const promptStyle = card.promptStyle || (card.contextType === 'action' ? 'activity' : 'question');
         const isMultipleChoice = Array.isArray(card.options) && card.options.length >= 2;
@@ -370,7 +394,7 @@ function getFilteredCards() {
             || activeTopics.includes(`${getPillar(card)}::${card.category || 'General'}`);
         if (favoritesOnly && !favoriteIds.includes(card.id)) return false;
         if (activeMood !== 'all' && getMood(card) !== activeMood) return false;
-        return matchesModule && matchesPillar && matchesMode && matchesPromptStyle
+        return matchesModule && matchesPillar && matchesMode && matchesGender && matchesPromptStyle
             && matchesTopic
             && (!matchesCompareFirst || isMultipleChoice);
     });
@@ -894,6 +918,7 @@ function getRoundBuilderSelection() {
 
 function getCardsForRoundSelection(selection) {
     return masterDatabase.filter(card => {
+        if (!isCardAvailableForPlayers(card)) return false;
         if (!selection.modules.includes(getPillar(card))) return false;
         if (selection.topics !== null && !selection.topics.includes(`${getPillar(card)}::${card.category || 'General'}`)) return false;
         if (selection.mood && selection.mood !== 'all' && getMood(card) !== selection.mood) return false;
@@ -906,7 +931,7 @@ function getCardsForRoundSelection(selection) {
 
 function getRoundTopics(modules) {
     return [...new Set(masterDatabase
-        .filter(card => modules.includes(getPillar(card)))
+        .filter(card => modules.includes(getPillar(card)) && isCardAvailableForPlayers(card))
         .map(card => `${getPillar(card)}::${card.category || 'General'}`))]
         .sort((a, b) => a.split('::')[1].localeCompare(b.split('::')[1]));
 }
@@ -1328,6 +1353,12 @@ async function adoptSharedRoundDeck(card) {
         roundStats.passed = passedCardIds.length;
     }
     if (sameDeck) {
+        if (Array.isArray(card.remainingDeckIds)) {
+            const byId = new Map(masterDatabase.map(item => [item.id, item]));
+            unspentDeck = card.remainingDeckIds.map(id => byId.get(id)).filter(Boolean);
+            updateCardProgressSlider();
+            return;
+        }
         // Same deck: drop the cards the partner already drew so both players stay in step.
         const remainingCount = Math.max(0, sharedDeckRound.total - (card.deckIndex || 0));
         if (unspentDeck.length > remainingCount) {
@@ -1340,8 +1371,10 @@ async function adoptSharedRoundDeck(card) {
         const deck = (await window.roomRef.child('roundDeck').once('value')).val();
         if (!deck || deck.id !== card.deckRoundId || !Array.isArray(deck.ids)) return;
         const byId = new Map(masterDatabase.map(item => [item.id, item]));
-        const remaining = deck.ids.slice(0, Math.max(0, deck.ids.length - (card.deckIndex || 0)))
-            .map(id => byId.get(id)).filter(Boolean);
+        const remaining = Array.isArray(card.remainingDeckIds)
+            ? card.remainingDeckIds.map(id => byId.get(id)).filter(Boolean)
+            : deck.ids.slice(0, Math.max(0, deck.ids.length - (card.deckIndex || 0)))
+                .map(id => byId.get(id)).filter(Boolean);
         sharedDeckRound = { id: deck.id, total: deck.ids.length };
         unspentDeck = remaining;
         roundTotalCards = deck.ids.length;
@@ -1355,7 +1388,7 @@ function isRoomExplicitAllowed() {
     return roomExplicitConsent.host === true && roomExplicitConsent.partner === true;
 }
 
-const SHARED_CARD_SYNC_KEYS = ['id', 'module', 'roundId', 'turnIndex', 'deckRoundId', 'deckIndex', 'passedCardIds'];
+const SHARED_CARD_SYNC_KEYS = ['id', 'module', 'roundId', 'turnIndex', 'deckRoundId', 'deckIndex', 'passedCardIds', 'remainingDeckIds'];
 
 // Built-in After Hours cards sync as an id only; each phone rebuilds the text from its own card file.
 function buildSharedCardPayload(card) {
@@ -1640,6 +1673,24 @@ function canControlCompareFirst() {
 }
 window.canControlCompareFirst = canControlCompareFirst;
 
+function moveNextGenderTargetedCardToTop() {
+    if (activeGameMode === 'compare-first' || !hasGenderProfilePair() || unspentDeck.length === 0) return;
+    const matchesGender = (card, gender) => {
+        const target = getCardGenderTarget(card);
+        return !target || target === gender;
+    };
+    let nextIndex = unspentDeck.findIndex(card => matchesGender(card, getPlayerGender(activeTurn)));
+    if (nextIndex < 0) {
+        const otherTurn = activeTurn === 0 ? 1 : 0;
+        nextIndex = unspentDeck.findIndex(card => matchesGender(card, getPlayerGender(otherTurn)));
+        if (nextIndex >= 0) activeTurn = otherTurn;
+    }
+    if (nextIndex >= 0) {
+        const [nextCard] = unspentDeck.splice(nextIndex, 1);
+        unspentDeck.push(nextCard);
+    }
+}
+
 function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
     if (isCompareFirstSessionActive() && !canControlCompareFirst() && !isRemoteUpdate) {
         setCardActionStatus('Join a room to advance the Compare First session.');
@@ -1652,6 +1703,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
             rebuildUnspentDeck();
         }
     }
+        moveNextGenderTargetedCardToTop();
     if (unspentDeck.length === 0) {
         document.getElementById('cardFollowUp')?.classList.add('hidden');
         if (!masterDatabase || masterDatabase.length === 0) {
@@ -1912,6 +1964,7 @@ function drawNextCard(isRemoteUpdate = false, syncSharedCard = true) {
     }
 
     currentCard = { ...unspentDeck.pop(), roundId: createCardRoundId(), turnIndex: activeTurn };
+    currentCard.remainingDeckIds = unspentDeck.map(card => card.id).filter(id => typeof id === 'string').slice(-999);
     if (sharedDeckRound && window.roomRef && !browseMode && !isRemoteUpdate) {
         currentCard.deckRoundId = sharedDeckRound.id;
         currentCard.deckIndex = sharedDeckRound.total - unspentDeck.length;
@@ -2053,14 +2106,22 @@ function getPlayerIdentifier(index) {
     return `${icon} ${name}`;
 }
 
-function savePlayerIdentity(index, name, icon) {
+function savePlayerIdentity(index, name, icon, gender) {
     const role = index === 0 ? 'host' : 'partner';
     const localName = name.trim().replace(/\s+/g, ' ').slice(0, 24) || `Player ${index + 1}`;
-    const localIdentity = { name: localName, icon: PLAYER_ICONS.includes(icon) ? icon : PLAYER_ICONS[index] };
+    const selectedGender = gender === undefined ? playerNames[role]?.gender : gender;
+    const localIdentity = {
+        name: localName,
+        icon: PLAYER_ICONS.includes(icon) ? icon : PLAYER_ICONS[index],
+        gender: GENDER_OPTIONS.includes(selectedGender) ? selectedGender : null
+    };
     playerNames[role] = localIdentity;
     const storageKey = index === 0 ? PLAYER_ONE_NAME_KEY : PLAYER_TWO_NAME_KEY;
     localStorage.setItem(`${storageKey}_name`, localIdentity.name);
     localStorage.setItem(`${storageKey}_icon`, localIdentity.icon);
+    if (localIdentity.gender) localStorage.setItem(`${storageKey}_gender`, localIdentity.gender);
+    else localStorage.removeItem(`${storageKey}_gender`);
+    if (window.currentRoomRole === role) roomDisplayNames[role] = localIdentity;
     if (currentCard) renderCard(currentCard);
 
     if (window.roomRef && window.currentRoomRole === role) {
@@ -2347,6 +2408,7 @@ if (!passed && !browseMode) {
         if (pickedAnswererIndex !== null) activeTurn = pickedAnswererIndex;
         if (turnTakingEnabled && currentCard) activeTurn = activeTurn === 0 ? 1 : 0;
     }
+moveNextGenderTargetedCardToTop();
     pickedAnswerer = null;
     pickedAnswererIndex = null;
     if (currentCard && !browseMode) {
@@ -5116,12 +5178,18 @@ function promptRoomIdentity(role) {
     const form = document.getElementById('roomIdentityForm');
     const nameInput = document.getElementById('roomIdentityName');
     const iconSelect = document.getElementById('roomIdentityIcon');
+    const genderSelect = document.getElementById('roomIdentityGender');
     const submit = document.getElementById('roomIdentitySubmit');
     const cancel = document.getElementById('roomIdentityCancel');
     const error = document.getElementById('roomIdentityError');
-    if (!modal || !form) return Promise.resolve({ name: playerNames[role]?.name || `Player ${index + 1}`, icon: playerNames[role]?.icon || PLAYER_ICONS[index] });
+    if (!modal || !form) return Promise.resolve({
+        name: playerNames[role]?.name || `Player ${index + 1}`,
+        icon: playerNames[role]?.icon || PLAYER_ICONS[index],
+        gender: playerNames[role]?.gender || null
+    });
     const clean = value => value.trim().replace(/\s+/g, ' ').slice(0, 24);
     iconSelect.innerHTML = PLAYER_ICONS.map(icon => `<option value="${icon}">${icon}</option>`).join('');
+    if (genderSelect) genderSelect.value = playerNames[role]?.gender || '';
     const savedName = localStorage.getItem(`${index === 0 ? PLAYER_ONE_NAME_KEY : PLAYER_TWO_NAME_KEY}_name`) || '';
     nameInput.value = savedName;
     iconSelect.value = playerNames[role]?.icon || PLAYER_ICONS[index];
@@ -5146,7 +5214,7 @@ function promptRoomIdentity(role) {
                 error.textContent = 'Please enter your name to continue. It is required.';
                 return;
             }
-            finish({ name, icon: iconSelect.value });
+            finish({ name, icon: iconSelect.value, gender: genderSelect?.value || null });
         };
         cancel.onclick = () => finish(null);
     });
@@ -5158,7 +5226,7 @@ async function createRoom() {
     if (!user) throw new Error('Firebase sign-in is required to create a room.');
     const identity = await promptRoomIdentity('host');
     if (!identity) throw new Error('A name is required to create a room.');
-    savePlayerIdentity(0, identity.name, identity.icon);
+    savePlayerIdentity(0, identity.name, identity.icon, identity.gender);
     const roomCode = generateRoomCode();
     const result = await window.db.ref(`rooms/${roomCode}/members/host`)
         .transaction(currentUid => currentUid === null ? user.uid : undefined);
@@ -5228,7 +5296,7 @@ async function requestRoomAccess(roomCode, expectedGameMode = null, inviteToken 
 
     const identity = await promptRoomIdentity('partner');
     if (!identity) throw new Error('A name is required to join a room.');
-    savePlayerIdentity(1, identity.name, identity.icon);
+    savePlayerIdentity(1, identity.name, identity.icon, identity.gender);
 
     detachRoomAccessListeners();
     window.currentRoomCode = roomCode;
@@ -5778,6 +5846,10 @@ function openPlayerNamesModal() {
     if (n2) n2.value = playerNames.partner?.name || 'Player 2';
     if (s1) s1.value = playerNames.host?.icon || PLAYER_ICONS[0];
     if (s2) s2.value = playerNames.partner?.icon || PLAYER_ICONS[1];
+    const g1 = document.getElementById('pn1Gender');
+    const g2 = document.getElementById('pn2Gender');
+    if (g1) g1.value = playerNames.host?.gender || '';
+    if (g2) g2.value = playerNames.partner?.gender || '';
     setModalOpen(document.getElementById('playerNamesModal'), true);
 }
 function closePlayerNamesModal() {

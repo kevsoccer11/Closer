@@ -35,6 +35,13 @@ async function main() {
         const partner = environment.authenticatedContext('partner-uid').database();
         const outsider = environment.authenticatedContext('outsider-uid').database();
 
+        const hostIdentity = `rooms/${roomCode}/playerNames/host`;
+        const partnerIdentity = `rooms/${roomCode}/playerNames/partner`;
+        await assertSucceeds(set(ref(host, hostIdentity), { name: 'Host', icon: '❤️', gender: 'female' }));
+        await assertSucceeds(set(ref(partner, partnerIdentity), { name: 'Partner', icon: '⭐', gender: 'male' }));
+        await assertFails(set(ref(host, hostIdentity), { name: 'Host', icon: '❤️', gender: 'other' }));
+        await assertSucceeds(set(ref(host, hostIdentity), { name: 'Host', icon: '❤️' }));
+
         const comparison = `rooms/${roomCode}/compareFirst`;
         for (const [type, max, valid, invalid] of [
             ['relationship-v2', 80, 'OMN', 'oMN'],
