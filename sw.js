@@ -1,4 +1,4 @@
-const CACHE_NAME = 'closer-pwa-v557';
+const CACHE_NAME = 'closer-pwa-v558';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
